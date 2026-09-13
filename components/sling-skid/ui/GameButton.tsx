@@ -1,0 +1,28 @@
+import { useRef } from 'react';
+import { Platform, Animated, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { useGameStore } from '../store/gameStore';
+import { UI } from './styles';
+export default function GameButton({ label, onPress, secondary = false, disabled = false, style }: {
+  label: string; onPress: () => void; secondary?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const reduced = useGameStore(s => s.settings.reducedMotion);
+  const animate = (value: number) => Animated.timing(scale, { toValue: value, duration: reduced ? 0 : 85, useNativeDriver: Platform.OS !== 'web' }).start();
+  return <Animated.View style={[{ transform: [{ scale }] }, style]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      onPressIn={() => animate(0.97)} onPressOut={() => animate(1)}
+      style={[styles.button, secondary && styles.secondary, disabled && styles.disabled]}>
+      <Text style={[styles.text, secondary && styles.secondaryText]}>{label}</Text>
+      <Text accessible={false} style={[styles.arrow, secondary && styles.secondaryText]}>{secondary ? '↻' : '→'}</Text>
+    </Pressable>
+  </Animated.View>;
+}
+const styles = StyleSheet.create({
+  button: { minHeight: 56, backgroundColor: UI.orange, borderRadius: 16, paddingHorizontal: 20,
+    paddingVertical: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  secondary: { backgroundColor: 'rgba(255,242,212,0.07)', borderWidth: 1, borderColor: 'rgba(255,242,212,0.17)' },
+  disabled: { opacity: 0.55 },
+  text: { fontSize: 16, fontWeight: '900', color: UI.ink, flexShrink: 1 },
+  secondaryText: { color: UI.cream },
+  arrow: { fontSize: 25, fontWeight: '500', lineHeight: 27, color: UI.ink },
+});

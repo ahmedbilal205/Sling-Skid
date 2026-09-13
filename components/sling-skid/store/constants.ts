@@ -1,58 +1,54 @@
-import { Platform } from 'react-native';
-
+// All distances are meters and all gameplay timing uses simulation seconds.
 export const ROAD_WIDTH = 8;
 export const ROAD_HALF_WIDTH = ROAD_WIDTH / 2;
-
-export const INITIAL_SPEED = 12;
-export const SPEED_INCREMENT = 0.18;
-export const MAX_SPEED = 30;
-
-export const ARC_CONTROL_LEAD = 8;
-export const ARC_CONTROL_EXIT = 8;
-export const ARC_ZONE_RADIAL_SLACK = 4.8;
-
-export const CAR_Y = 0.3;
-export const POLICE_CAR_WEB_SCALE = 0.42;
-export const POLICE_CAR_NATIVE_SCALE = 0.9;
-export const POLICE_CAR_VISUAL_SCALE = Platform.OS === 'web' ? POLICE_CAR_WEB_SCALE : POLICE_CAR_NATIVE_SCALE;
-export const POLICE_CAR_BASE_NATIVE_SCALE = 0.72;
-export const POLICE_CAR_MODEL_HALF_WIDTH = 1.18;
-export const CAR_ROD_COLLISION_ALLOWANCE = Math.max(
-  0,
-  (POLICE_CAR_VISUAL_SCALE - POLICE_CAR_BASE_NATIVE_SCALE) * POLICE_CAR_MODEL_HALF_WIDTH,
-);
-
-export const SEGMENT_BUFFER_AHEAD = 15;
-export const SEGMENT_CULL_BEHIND = 5;
-
-export const INITIAL_STRAIGHT_LENGTH_MIN = 18;
-export const INITIAL_STRAIGHT_LENGTH_MAX = 34;
-export const INITIAL_ARC_RADIUS_MIN = 18;
-export const INITIAL_ARC_RADIUS_MAX = 42;
-export const INITIAL_SWEEP_MIN = Math.PI / 3;
-export const INITIAL_SWEEP_MAX = Math.PI * 0.9;
-
-export const STRAIGHT_GUIDE_ASSIST = 4.6;
-export const ARC_GUIDE_ASSIST = 1.7;
-export const TURN_ALIGN_FORCE = 6.4;
-export const TURN_PULL_FORCE = 22;
-export const TURN_RADIUS_PULL = 3.2;
-export const TURN_RELEASE_FLOAT = 6;
+export const ROAD_Y = 0.12;
+export const CAR_Y = ROAD_Y;
+export const WHEEL_HALF_TRACK = 0.72;
+export const WHEEL_HALF_BASE = 1.02;
+export const INITIAL_SPEED = 14;
+export const SPEED_INCREMENT = 0.22;
+export const MAX_SPEED = 32;
+export const FIXED_DT = 1 / 60;
+export const MAX_SUBSTEPS = 5;
+export const ARC_CONTROL_LEAD = 6;
+export const ARC_CONTROL_EXIT = 10;
+export const SEGMENT_BUFFER_AHEAD = 16;
+export const SEGMENT_CULL_BEHIND = 3;
+// Anchor-only forces. The road never changes the car's position or heading.
+export const SLING_RADIAL_DAMPING = 3;
+export const SLING_INITIAL_GRIP = 0.65;
+export const SLING_MAX_TURN_RATE = 2.2;
+export const SLING_MAX_ACCELERATION = 72;
+export const RELEASE_AIM_ANGLE = 3 * Math.PI / 180;
 export const TENSION_RISE_RATE = 5.6;
 export const TENSION_DROP_RATE = 4.8;
-export const HEADING_SMOOTHING = 8;
-export const OFFROAD_GRACE_BONUS = 1.25;
-
 export const SCORE_PERFECT = 200;
 export const SCORE_GOOD = 100;
 export const SCORE_WEAK = 60;
+export const SCORE_PER_METER = 1;
+export const RELEASE_WINDOW_START = 0.8;
+export const CHARGE_TENSION = 0.65;
+export const CHARGE_SECONDS = 0.35;
+export const BURST_SECONDS = 0.6;
+export const BURST_SPEED_RATIO = 0.08;
+export const BURST_EXIT_ANGLE = 12 * Math.PI / 180;
+export const BURST_SCORE = 50;
+export const PERFECT_CENTRAL_RATIO = 0.8;
+export const GOOD_CENTRAL_RATIO = 0.5;
+export const PERFECT_EXIT_ANGLE = 10 * Math.PI / 180;
+export const GOOD_EXIT_ANGLE = 20 * Math.PI / 180;
+export const CRASH_SECONDS = 0.8;
+export const RESUME_SECONDS = 1.5;
+export const MIN_APPROACH_SECONDS = 1;
+export const PALETTE = {
+  sky: '#c6d5b8', grass: '#7d995a', asphalt: '#48514c', shoulder: '#bca77c',
+  cream: '#fff3d5', orange: '#ed763f', cyan: '#6dd8d0', ink: '#203a35',
+};
 
-export const BOUNDARY_TOLERANCE = 0.6;
-
-export const CAMERA_BASE_FOV_LANDSCAPE = 58;
-export const CAMERA_BASE_FOV_PORTRAIT = 76;
-export const CAMERA_TURN_MAX_FOV_LANDSCAPE = 64;
-export const CAMERA_TURN_MAX_FOV_PORTRAIT = 82;
+export const CAMERA_BASE_FOV_LANDSCAPE = 50;
+export const CAMERA_BASE_FOV_PORTRAIT = 64;
+export const CAMERA_TURN_MAX_FOV_LANDSCAPE = 60;
+export const CAMERA_TURN_MAX_FOV_PORTRAIT = 74;
 export const CAMERA_SAFE_NDC_X_LANDSCAPE = 0.84;
 export const CAMERA_SAFE_NDC_Y_LANDSCAPE = 0.8;
 export const CAMERA_SAFE_NDC_X_PORTRAIT = 0.82;
@@ -67,7 +63,7 @@ export const CAMERA_TURN_DISTANCE_SCALE_MAX_LANDSCAPE = 1.95;
 export const CAMERA_TURN_DISTANCE_SCALE_MAX_PORTRAIT = 2.35;
 export const CAMERA_TURN_HEIGHT_BONUS_MAX_LANDSCAPE = 12;
 export const CAMERA_TURN_HEIGHT_BONUS_MAX_PORTRAIT = 20;
-export const CAMERA_HOOK_VISUAL_TOP_Y = 8.8;
+export const CAMERA_HOOK_VISUAL_TOP_Y = 4.6;
 export const CAMERA_TURN_LOCK_ENTER = 0.08;
 export const CAMERA_TURN_LOCK_EXIT = 0.02;
 export const CAMERA_TURN_LOCK_HOLD = 0.24;

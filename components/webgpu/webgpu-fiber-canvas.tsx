@@ -2,6 +2,7 @@ import { createRoot, type ReconcilerRoot } from "@react-three/fiber";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   PixelRatio,
+  Platform,
   type StyleProp,
   StyleSheet,
   type ViewStyle,
@@ -12,6 +13,8 @@ import {
   Canvas as WebGPUCanvas,
 } from "react-native-wgpu";
 import * as THREE from "three/webgpu";
+import { configureNativeShadows } from "./native-shadows";
+import { presentCanvasFrames } from "./present-frame";
 
 type Size = {
   height: number;
@@ -137,23 +140,15 @@ function createCanvasAdapter(context: RNCanvasContext, size: Size, dpr: number) 
 function syncCanvasSize(canvas: CanvasAdapter, size: Size, dpr: number) {
   const pixelSize = getPixelSize(size, dpr);
 
-  canvas.width = pixelSize.width;
-  canvas.height = pixelSize.height;
-  canvas.setAttribute?.("width", `${pixelSize.width}`);
-  canvas.setAttribute?.("height", `${pixelSize.height}`);
+  if (canvas.width !== pixelSize.width) canvas.width = pixelSize.width;
+  if (canvas.height !== pixelSize.height) canvas.height = pixelSize.height;
 }
 
 function wrapRenderer(
   renderer: THREE.WebGPURenderer,
   context: RNCanvasContext,
 ) {
-  const renderFrame = renderer.render.bind(renderer);
-
-  renderer.render = ((scene, camera) => {
-    const result = renderFrame(scene, camera);
-    context.present?.();
-    return result;
-  }) as THREE.WebGPURenderer["render"];
+  presentCanvasFrames<THREE.Object3D, THREE.Camera, THREE.WebGPURenderer>(renderer, () => context.present?.());
 
   return renderer;
 }
@@ -221,9 +216,18 @@ export function WebGpuFiberCanvas({
           );
 
         if (!rendererRef.current) {
+          configureNativeShadows(renderer, Platform.OS);
           await renderer.init();
           renderer.shadowMap.enabled = true;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.15;
           rendererRef.current = renderer;
+          if (__DEV__) {
+            console.info("[Sling Skid] Native shadows", JSON.stringify({
+              platform: Platform.OS,
+              comparison: renderer.hasCompatibility(THREE.Compatibility.TEXTURE_COMPARE) ? "hardware" : "shader",
+            }));
+          }
         }
 
         renderer.setPixelRatio(dpr);
@@ -280,7 +284,7 @@ export function WebGpuFiberCanvas({
         const { height, width } = event.nativeEvent.layout;
 
         if (height > 0 && width > 0) {
-          setSize({ height, width });
+          setSize(previous => previous?.width === width && previous?.height === height ? previous : { height, width });
         }
       }}
       ref={canvasRef}

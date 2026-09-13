@@ -1,42 +1,10 @@
 import * as THREE from 'three/webgpu';
 import type { TrackSegment } from '../store/types';
 
-const STRAIGHT_STEP = 3.5;
-const ARC_STEP = 2.5;
+import { sampleRoad } from './roadMath';
 
 export function sampleSegmentPoints(seg: TrackSegment): THREE.Vector2[] {
-  const pts: THREE.Vector2[] = [];
-
-  if (seg.type === 'straight') {
-    const steps = Math.max(2, Math.ceil(seg.length / STRAIGHT_STEP));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      pts.push(
-        new THREE.Vector2(
-          seg.start.x + Math.cos(seg.startHeading) * seg.length * t,
-          seg.start.z + Math.sin(seg.startHeading) * seg.length * t,
-        ),
-      );
-    }
-  } else {
-    const startAngle = Math.atan2(
-      seg.start.z - seg.center.z,
-      seg.start.x - seg.center.x,
-    );
-    const arcLength = seg.radius * seg.sweepAngle;
-    const steps = Math.max(10, Math.ceil(arcLength / ARC_STEP));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const angle = startAngle + seg.sweepAngle * seg.direction * t;
-      pts.push(
-        new THREE.Vector2(
-          seg.center.x + Math.cos(angle) * seg.radius,
-          seg.center.z + Math.sin(angle) * seg.radius,
-        ),
-      );
-    }
-  }
-  return pts;
+  return sampleRoad(seg).map(p => new THREE.Vector2(p.x, p.z));
 }
 
 function gatherCenterlinePoints(segments: TrackSegment[]): THREE.Vector2[] {
@@ -72,14 +40,11 @@ export function buildCenterlinePath(segments: TrackSegment[]): CenterlinePath {
   }
   const totalLen = cumLen[n - 1];
 
-  const segmentStartS: number[] = new Array(segments.length).fill(0);
+  const segmentStartS: number[] = [];
   let pointIndex = 0;
-  for (let si = 0; si < segments.length; si++) {
-    segmentStartS[si] = cumLen[pointIndex];
-    const segPts = sampleSegmentPoints(segments[si]);
-    const addCount = si === 0 ? segPts.length : segPts.length - 1;
-    pointIndex += addCount;
-    if (pointIndex > n) pointIndex = n;
+  for (const segment of segments) {
+    segmentStartS.push(cumLen[pointIndex] ?? totalLen);
+    pointIndex += sampleSegmentPoints(segment).length - 1;
   }
 
   return { points, cumLen, segmentStartS, totalLen };

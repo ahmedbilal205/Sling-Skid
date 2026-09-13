@@ -1,50 +1,47 @@
-# Welcome to your Expo app 👋
+# Sling Skid
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A one-touch arcade driving game set in a miniature countryside. Hold to hook an anchor and swing around a bend; release to launch straight ahead. The car does not steer itself. Aim a clean exit to earn a short slingshot burst. A wheel crossing the asphalt edge ends the run.
 
-## Get started
+Built with Expo SDK 54, React Native, React Three Fiber, Three/WebGPU, and Zustand. Native rendering uses `react-native-wgpu`.
 
-1. Install dependencies
+## Run
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm install
+npm run android
+# or
+npm run ios
+# or
+npm run web
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Native requires a development build; Expo Go does not include the WebGPU bridge. Rebuild the native app after installing or updating native dependencies, including `expo-audio`. Web requires a WebGPU-capable browser such as Chrome or Edge.
 
-## Learn more
+## Controls
 
-To learn more about developing your project with Expo, look at the following resources:
+- **Touch/mouse:** hold in the play area to turn around the anchor; release to travel straight. Holding past the exit keeps turning.
+- **Keyboard:** hold Space to turn, release Space to launch; Escape pauses/resumes.
+- **Slingshot:** build tension, aim down the exit, then release in the final part of the bend. Cyan signals exit alignment. A clean exit earns a brief speed burst and bonus points.
+- **Exit guide:** the dashed release-direction preview is off by default. Enable **Exit guide** in the pause settings for optional aiming help.
+- **Pause:** sound, haptics, reduced motion, exit guide, and Auto/High/Low graphics. Backgrounding pauses the run; resuming uses a countdown.
+- **Results:** start another random run or replay the same road.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+There are no accounts, purchases, progression systems, or online services. Settings last for the current app session.
 
-## Join the community
+Light bends, sweepers, and sharp bends are shuffled throughout every run, with both alternating and same-direction combinations. Pace builds over time while turn variety remains mixed.
 
-Join our community of developers creating universal apps.
+## Checks
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```sh
+npm test
+npm run typecheck
+npm run lint
+npx expo export --platform web
+npx expo export --platform android --output-dir .expo/android-export
+```
+
+The 17 tests exercise seeded generation and unassisted handling across 100 seeds, deterministic simulation at different render rates, turn variety/scoring, slingshots, strict collisions, pause/resume, retries, pruning, centerline sampling, and native frame presentation. A test-only driver checks that deliberate timing can sustain varied courses through maximum pace.
+
+The bundled sound effects are original synthesized WAV files. Recreate them with `npm run audio:generate`; no recordings or external assets are required.
+
+See [PROJECT_GUIDE.md](PROJECT_GUIDE.md) for the runtime architecture, tuning constants, and rendering details.

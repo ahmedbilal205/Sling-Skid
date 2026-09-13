@@ -1,13 +1,10 @@
 /* eslint-disable react/no-unknown-property */
-
 import './registerThree';
-
-import { useMemo, useRef } from 'react';
-import { Platform } from 'react-native';
-import { useFrame } from '@react-three/fiber';
+import { memo, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
-
 import Car from '../car/Car';
+import ExitGuide from '../car/ExitGuide';
 import Tether from '../car/Tether';
 import TireMarks from '../car/TireMarks';
 import SlingParticles from '../car/SlingParticles';
@@ -15,69 +12,43 @@ import FollowCamera from '../camera/FollowCamera';
 import TrackMesh from '../track/TrackMesh';
 import AnchorNodes from '../track/AnchorNode';
 import Environment from '../track/Environment';
-import { getGameRuntimeState } from '../store/gameStore';
-
-const isAndroid = Platform.OS === 'android';
-const SHADOW_TARGET_STEP = 1.2;
-
+import { getGameRuntimeState, useGameStore } from '../store/gameStore';
+import { PALETTE } from '../store/constants';
+import GameLoop from './GameLoop';
+import GameFeedback from '../audio/GameFeedback';
+import { useLowQuality } from './quality';
 function GameSun() {
-  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const light = useRef<THREE.DirectionalLight>(null);
   const target = useMemo(() => new THREE.Object3D(), []);
-  const lastShadowCenter = useRef({ x: Number.POSITIVE_INFINITY, z: Number.POSITIVE_INFINITY });
-
+  const low = useLowQuality();
+  const { gl } = useThree();
+  const center = useRef({ x: Infinity, z: Infinity });
   useFrame(() => {
-    const light = lightRef.current;
-    if (!light) return;
-
-    const { carX, carZ } = getGameRuntimeState();
-    const dx = carX - lastShadowCenter.current.x;
-    const dz = carZ - lastShadowCenter.current.z;
-    if (dx * dx + dz * dz < SHADOW_TARGET_STEP * SHADOW_TARGET_STEP) return;
-
-    lastShadowCenter.current.x = carX;
-    lastShadowCenter.current.z = carZ;
-    target.position.set(carX, 0, carZ);
-    light.position.set(carX + 18, 48, carZ + 18);
-    light.target = target;
-    target.updateMatrixWorld();
+    const renderer = gl as unknown as THREE.WebGPURenderer;
+    renderer.shadowMap.enabled = !low;
+    if (!light.current) return;
+    const s = getGameRuntimeState();
+    if (Math.hypot(s.carX - center.current.x, s.carZ - center.current.z) < 1.2) return;
+    center.current = { x: s.carX, z: s.carZ };
+    target.position.set(s.carX + 8, 0, s.carZ);
+    light.current.position.set(s.carX - 18, 45, s.carZ + 24);
+    light.current.target = target; target.updateMatrixWorld();
   });
-
-  return (
-    <>
-      <directionalLight
-        ref={lightRef}
-        position={[20, 48, 20]}
-        intensity={1.1}
-        castShadow
-        shadow-mapSize-width={isAndroid ? 512 : 1024}
-        shadow-mapSize-height={isAndroid ? 512 : 1024}
-        shadow-camera-left={-28}
-        shadow-camera-right={28}
-        shadow-camera-top={34}
-        shadow-camera-bottom={-30}
-        shadow-camera-near={8}
-        shadow-camera-far={90}
-      />
-      <primitive object={target} />
-    </>
-  );
+  return <>
+    <directionalLight ref={light} position={[-18, 45, 24]} color="#fff0cb" intensity={2.2} castShadow={!low}
+      shadow-mapSize-width={512} shadow-mapSize-height={512} shadow-bias={-0.0006} shadow-normalBias={0.12}
+      shadow-camera-left={-30} shadow-camera-right={30} shadow-camera-top={35} shadow-camera-bottom={-30}
+      shadow-camera-near={5} shadow-camera-far={100} />
+    <primitive object={target} />
+  </>;
 }
-
-export default function GameScene() {
-  return (
-    <>
-      <color attach="background" args={['#1b6f63']} />
-      <fog attach="fog" args={['#1b6f63', 60, 200]} />
-      <ambientLight intensity={0.85} />
-      <GameSun />
-      <FollowCamera />
-      <Environment />
-      <TrackMesh />
-      <AnchorNodes />
-      <Car />
-      <Tether />
-      <TireMarks />
-      <SlingParticles />
-    </>
-  );
+function GameScene() {
+  const exitGuide = useGameStore(s => s.settings.exitGuide);
+  return <>
+    <color attach="background" args={[PALETTE.sky]} /><fog attach="fog" args={[PALETTE.sky, 95, 220]} />
+    <hemisphereLight args={['#f5f0d1', '#738b59', 1.45]} /><ambientLight intensity={0.3} />
+    <GameLoop /><GameSun /><FollowCamera /><Environment /><TrackMesh /><AnchorNodes />
+    <Car /><Tether /><TireMarks />{exitGuide && <ExitGuide />}<SlingParticles /><GameFeedback />
+  </>;
 }
+export default memo(GameScene);

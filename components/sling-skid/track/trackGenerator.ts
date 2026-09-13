@@ -1,357 +1,98 @@
-import type { Vec2, TrackSegment, StraightSegment, ArcSegment } from '../store/types';
-import {
-  INITIAL_STRAIGHT_LENGTH_MIN,
-  INITIAL_STRAIGHT_LENGTH_MAX,
-  INITIAL_ARC_RADIUS_MIN,
-  INITIAL_ARC_RADIUS_MAX,
-  INITIAL_SWEEP_MIN,
-  ROAD_WIDTH,
-  SEGMENT_BUFFER_AHEAD,
-} from '../store/constants';
+import type { ArcSegment, StraightSegment, TrackSegment, Vec2 } from '../store/types';
+import { ARC_CONTROL_LEAD, BURST_SPEED_RATIO, INITIAL_SPEED, MAX_SPEED, MIN_APPROACH_SECONDS,
+  ROAD_WIDTH, SEGMENT_BUFFER_AHEAD, SPEED_INCREMENT } from '../store/constants';
+import { segmentRandom } from '../store/random';
+import { distanceToSegment, sampleRoad, segmentLength } from './roadMath';
+export { isOnRoad } from './roadMath';
 
-const MAX_GENERATION_ATTEMPTS = 32;
-const CENTERLINE_SAMPLE_STEP = 1;
-// TrackMesh renders a 1.4m shoulder outside each side of the 8m paved road.
-const ROAD_CLEARANCE = ROAD_WIDTH + 2.8 + 0.5;
-const FALLBACK_LENGTH_STEP = 0.5;
-const MIN_FALLBACK_LENGTH = 0.03125;
-const FALLBACK_ARC_RADII = [8, 10, 12, 16, 20, 24, 30, 36, 42];
-const FALLBACK_ARC_SWEEPS = [Math.PI / 6, Math.PI / 4, Math.PI / 3, Math.PI / 2, Math.PI * 0.72];
-const MAX_EXTENSION_BACKTRACKS = 128;
-const MAX_TRACK_HEADING = Math.PI / 2 - 0.12;
-
-function lerp(a: number, b: number, t: number) {
-  return a + (b - a) * t;
-}
-
-function rand(min: number, max: number) {
-  return Math.random() * (max - min) + min;
-}
-
-function difficultyFactor(distance: number): number {
-  return Math.min(distance / 2000, 1);
-}
-
-function sampleSegment(seg: TrackSegment): Vec2[] {
-  const length = seg.type === 'straight' ? seg.length : seg.radius * seg.sweepAngle;
-  const steps = Math.max(2, Math.ceil(length / CENTERLINE_SAMPLE_STEP));
-  const points: Vec2[] = [];
-
-  if (seg.type === 'straight') {
-    for (let i = 0; i <= steps; i++) {
-      const distance = seg.length * (i / steps);
-      points.push({
-        x: seg.start.x + Math.cos(seg.startHeading) * distance,
-        z: seg.start.z + Math.sin(seg.startHeading) * distance,
-      });
-    }
-    return points;
+export const ROAD_CLEARANCE = ROAD_WIDTH + 2.8 + 0.5;
+export const MAX_TRACK_HEADING = 1.1;
+const MAX_ATTEMPTS = 8;
+export const BEND_PROFILES = [
+  { name: 'gentle', radius: [44, 56], sweep: [0.4, 0.62] },
+  { name: 'sweeper', radius: [32, 40], sweep: [0.75, 1.1] },
+  { name: 'sharp', radius: [20, 26], sweep: [1.05, 1.65] },
+] as const;
+/** Shuffled three-turn bags keep every part of a run varied, including its opening. */
+export function bendProfileForTurn(seed: number, turn: number) {
+  const random = segmentRandom(seed ^ 0x51a6be, Math.floor(turn / BEND_PROFILES.length));
+  const bag = [0, 1, 2];
+  for (let i = bag.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [bag[i], bag[j]] = [bag[j], bag[i]];
   }
-
-  const startAngle = Math.atan2(seg.start.z - seg.center.z, seg.start.x - seg.center.x);
-  for (let i = 0; i <= steps; i++) {
-    const angle = startAngle + seg.sweepAngle * seg.direction * (i / steps);
-    points.push({
-      x: seg.center.x + Math.cos(angle) * seg.radius,
-      z: seg.center.z + Math.sin(angle) * seg.radius,
-    });
-  }
+  return BEND_PROFILES[bag[turn % bag.length]];
+}
+export function describeBend(segment: ArcSegment) {
+  return `${segment.radius < 28 ? 'SHARP' : segment.radius >= 44 ? 'LIGHT' : 'SWEEPING'} ${segment.direction > 0 ? 'RIGHT' : 'LEFT'}`;
+}
+const samples = new WeakMap<TrackSegment, Vec2[]>();
+function cachedSamples(segment: TrackSegment) {
+  let points = samples.get(segment);
+  if (!points) { points = sampleRoad(segment, 1); samples.set(segment, points); }
   return points;
 }
-
-function pointToLineSectionDistanceSquared(point: Vec2, start: Vec2, end: Vec2): number {
-  const sectionX = end.x - start.x;
-  const sectionZ = end.z - start.z;
-  const lengthSquared = sectionX * sectionX + sectionZ * sectionZ;
-
-  if (lengthSquared <= Number.EPSILON) {
-    return (point.x - start.x) ** 2 + (point.z - start.z) ** 2;
-  }
-
-  const projection = Math.max(
-    0,
-    Math.min(
-      1,
-      ((point.x - start.x) * sectionX + (point.z - start.z) * sectionZ) / lengthSquared,
-    ),
-  );
-  const closestX = start.x + sectionX * projection;
-  const closestZ = start.z + sectionZ * projection;
-  return (point.x - closestX) ** 2 + (point.z - closestZ) ** 2;
+export function expectedPaceAtS(distance: number) {
+  return Math.min(MAX_SPEED, Math.sqrt(INITIAL_SPEED ** 2 + 2 * SPEED_INCREMENT * distance));
 }
-
-function lineSectionDistanceSquared(a: Vec2, b: Vec2, c: Vec2, d: Vec2): number {
-  const abX = b.x - a.x;
-  const abZ = b.z - a.z;
-  const cdX = d.x - c.x;
-  const cdZ = d.z - c.z;
-  const denominator = abX * cdZ - abZ * cdX;
-
-  if (Math.abs(denominator) > Number.EPSILON) {
-    const acX = c.x - a.x;
-    const acZ = c.z - a.z;
-    const alongAB = (acX * cdZ - acZ * cdX) / denominator;
-    const alongCD = (acX * abZ - acZ * abX) / denominator;
-    if (alongAB >= 0 && alongAB <= 1 && alongCD >= 0 && alongCD <= 1) return 0;
-  }
-
-  return Math.min(
-    pointToLineSectionDistanceSquared(a, c, d),
-    pointToLineSectionDistanceSquared(b, c, d),
-    pointToLineSectionDistanceSquared(c, a, b),
-    pointToLineSectionDistanceSquared(d, a, b),
-  );
+export function minimumApproachLength(distance: number) {
+  return ARC_CONTROL_LEAD + expectedPaceAtS(distance + 100) * (1 + BURST_SPEED_RATIO) * MIN_APPROACH_SECONDS;
 }
-
-function sampledSegmentsAreTooClose(a: Vec2[], b: Vec2[], clearanceSquared: number): boolean {
-  for (let i = 0; i < a.length - 1; i++) {
-    for (let j = 0; j < b.length - 1; j++) {
-      if (lineSectionDistanceSquared(a[i], a[i + 1], b[j], b[j + 1]) < clearanceSquared) {
-        return true;
-      }
-    }
-  }
-  return false;
+export function createStraight(start: Vec2, heading: number, length: number, id = 0, startS = 0): StraightSegment {
+  return { id, startS, type: 'straight', start: { ...start }, startHeading: heading, length,
+    end: { x: start.x + Math.cos(heading) * length, z: start.z + Math.sin(heading) * length }, endHeading: heading };
 }
-
-export function overlapsExistingRoad(candidate: TrackSegment, existingSegments: TrackSegment[]): boolean {
-  // The final existing segment is adjacent and intentionally shares the candidate's start point.
-  const nonAdjacentSegments = existingSegments.slice(0, -1);
-  if (nonAdjacentSegments.length === 0) return false;
-
-  const candidatePoints = sampleSegment(candidate);
-  const clearanceSquared = ROAD_CLEARANCE * ROAD_CLEARANCE;
-  return nonAdjacentSegments.some((segment) =>
-    sampledSegmentsAreTooClose(candidatePoints, sampleSegment(segment), clearanceSquared),
-  );
-}
-
-function createStraight(start: Vec2, heading: number, length: number): StraightSegment {
-  return {
-    type: 'straight',
-    start: { ...start },
-    startHeading: heading,
-    length,
-    end: {
-      x: start.x + Math.cos(heading) * length,
-      z: start.z + Math.sin(heading) * length,
-    },
-    endHeading: heading,
-  };
-}
-
-function createArc(
-  start: Vec2,
-  heading: number,
-  radius: number,
-  sweepAngle: number,
-  direction: 1 | -1,
-): ArcSegment {
-  // +1 (CCW) means turning left from current heading.
-  const perpAngle = heading + (direction > 0 ? Math.PI / 2 : -Math.PI / 2);
-  const center: Vec2 = {
-    x: start.x + Math.cos(perpAngle) * radius,
-    z: start.z + Math.sin(perpAngle) * radius,
-  };
-
-  const startAngle = Math.atan2(start.z - center.z, start.x - center.x);
-  const endAngle = startAngle + sweepAngle * direction;
-
-  const end: Vec2 = {
-    x: center.x + Math.cos(endAngle) * radius,
-    z: center.z + Math.sin(endAngle) * radius,
-  };
-
+export function createArc(start: Vec2, heading: number, radius: number, sweepAngle: number,
+  direction: 1 | -1, id = 1, startS = 32): ArcSegment {
+  const center = { x: start.x - Math.sin(heading) * radius * direction,
+    z: start.z + Math.cos(heading) * radius * direction };
   const endHeading = heading + sweepAngle * direction;
-
-  return {
-    type: 'arc',
-    start: { ...start },
-    startHeading: heading,
-    center,
-    radius,
-    sweepAngle,
-    direction,
-    end,
-    endHeading,
-  };
+  return { id, startS, type: 'arc', start: { ...start }, startHeading: heading, center, radius, sweepAngle, direction,
+    endHeading, end: { x: center.x + Math.sin(endHeading) * radius * direction,
+      z: center.z - Math.cos(endHeading) * radius * direction } };
 }
-
-function createRandomCandidate(prev: TrackSegment, distance: number): TrackSegment {
-  const d = difficultyFactor(distance);
-  const start = prev.end;
-  const heading = prev.endHeading;
-
-  // Always give every curve a readable approach/recovery straight.
-  if (prev.type === 'arc') {
-    const lMin = lerp(22, 15, d);
-    const lMax = lerp(34, 22, d);
-    return createStraight(start, heading, rand(lMin, lMax));
-  }
-
-  const arcChance = lerp(0.62, 0.78, d);
-  if (Math.random() >= arcChance) {
-    const lMin = lerp(INITIAL_STRAIGHT_LENGTH_MIN, 16, d);
-    const lMax = lerp(INITIAL_STRAIGHT_LENGTH_MAX, 24, d);
-    return createStraight(start, heading, rand(lMin, lMax));
-  }
-
-  const rMin = lerp(INITIAL_ARC_RADIUS_MIN, 16, d);
-  const rMax = lerp(INITIAL_ARC_RADIUS_MAX, 30, d);
-  const sMin = lerp(INITIAL_SWEEP_MIN, Math.PI / 2.8, d);
-  const sMax = lerp(Math.PI * 0.82, Math.PI * 0.72, d);
-
-  let direction: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-  let availableSweep = direction > 0
-    ? MAX_TRACK_HEADING - heading
-    : heading + MAX_TRACK_HEADING;
-  if (availableSweep < sMin) {
-    direction = direction > 0 ? -1 : 1;
-    availableSweep = direction > 0
-      ? MAX_TRACK_HEADING - heading
-      : heading + MAX_TRACK_HEADING;
-  }
-  if (availableSweep < sMin) {
-    return createStraight(start, heading, rand(INITIAL_STRAIGHT_LENGTH_MIN, INITIAL_STRAIGHT_LENGTH_MAX));
-  }
-
-  const radius = rand(rMin, rMax);
-  const sweep = rand(sMin, Math.min(sMax, availableSweep));
-
-  return createArc(start, heading, radius, sweep, direction);
+/** Conservative one-meter sample test; analytic distance avoids missing intersections between samples. */
+export function overlapsExistingRoad(candidate: TrackSegment, existing: TrackSegment[]): boolean {
+  const points = cachedSamples(candidate);
+  const candidateMinX = Math.min(candidate.start.x, candidate.end.x) - ROAD_CLEARANCE - 1;
+  return existing.slice(0, -1).some(segment => {
+    // All generated headings point forward, so endpoint X bounds are exact.
+    if (Math.max(segment.start.x, segment.end.x) < candidateMinX) return false;
+    return points.some(point => distanceToSegment(point, segment) < ROAD_CLEARANCE + 0.5);
+  });
 }
-
-function findGeometricallySafeFallbackArc(existingSegments: TrackSegment[]): ArcSegment | null {
-  const prev = existingSegments[existingSegments.length - 1];
-  for (const sweep of FALLBACK_ARC_SWEEPS) {
-    for (const radius of FALLBACK_ARC_RADII) {
-      for (const direction of [1, -1] as const) {
-        const candidate = createArc(prev.end, prev.endHeading, radius, sweep, direction);
-        if (
-          Math.abs(candidate.endHeading) <= MAX_TRACK_HEADING &&
-          !overlapsExistingRoad(candidate, existingSegments)
-        ) {
-          return candidate;
-        }
-      }
-    }
+export function generateNextSegment(existing: TrackSegment[], _distance = 0, seed = 1): TrackSegment {
+  const previous = existing[existing.length - 1];
+  if (!previous) throw new Error('Track requires an initial straight');
+  const id = previous.id + 1;
+  const startS = previous.startS + segmentLength(previous);
+  const random = segmentRandom(seed, id);
+  if (previous.type === 'arc') {
+    const recovery = previous.radius < 28 ? 4 + random() * 8 : random() < 0.25 ? 8 : 0;
+    const length = minimumApproachLength(startS) + random() * 5 + recovery;
+    return createStraight(previous.end, previous.endHeading, length, id, startS);
   }
-  return null;
+  const profile = bendProfileForTurn(seed, Math.floor(id / 2));
+  const desiredSweep = profile.sweep[0] + random() * (profile.sweep[1] - profile.sweep[0]);
+  let direction: 1 | -1 = random() < 0.5 ? -1 : 1;
+  if (Math.abs(previous.endHeading + desiredSweep * direction) > MAX_TRACK_HEADING) {
+    direction = previous.endHeading >= 0 ? -1 : 1;
+  }
+  const sweep = Math.min(desiredSweep, MAX_TRACK_HEADING - previous.endHeading * direction);
+  const radius = profile.radius[0] + random() * (profile.radius[1] - profile.radius[0]);
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const candidate = createArc(previous.end, previous.endHeading, radius + attempt, sweep, direction, id, startS);
+    if (!overlapsExistingRoad(candidate, existing)) return candidate;
+  }
+  // Forward-only geometry and full approach lengths make this rare. Extend safely;
+  // never replace visible segments, shorten approaches, or recurse without a bound.
+  return createStraight(previous.end, previous.endHeading, minimumApproachLength(startS) + 16, id, startS);
 }
-
-function createSafeFallback(existingSegments: TrackSegment[], distance: number): TrackSegment {
-  const prev = existingSegments[existingSegments.length - 1];
-  const d = difficultyFactor(distance);
-
-  // A deterministic turn avoids advancing a straight into a dead end when random retries are exhausted.
-  if (prev.type === 'straight') {
-    const safeArc = findGeometricallySafeFallbackArc(existingSegments);
-    if (safeArc) return safeArc;
-  }
-
-  const regularMax = prev.type === 'arc'
-    ? lerp(34, 22, d)
-    : lerp(INITIAL_STRAIGHT_LENGTH_MAX, 24, d);
-
-  for (let length = regularMax; length >= FALLBACK_LENGTH_STEP; length -= FALLBACK_LENGTH_STEP) {
-    const candidate = createStraight(prev.end, prev.endHeading, length);
-    if (!overlapsExistingRoad(candidate, existingSegments)) return candidate;
-  }
-
-  for (let length = FALLBACK_LENGTH_STEP / 2; length >= MIN_FALLBACK_LENGTH; length /= 2) {
-    const candidate = createStraight(prev.end, prev.endHeading, length);
-    if (!overlapsExistingRoad(candidate, existingSegments)) return candidate;
-  }
-
-  throw new Error('Unable to generate a non-overlapping road segment');
+export function extendTrack(existing: TrackSegment[], count: number, distance = 0, seed = 1): TrackSegment[] {
+  const result = [...existing];
+  for (let i = 0; i < count; i++) result.push(generateNextSegment(result, distance, seed));
+  return result;
 }
-
-export function generateNextSegment(existingSegments: TrackSegment[], distance: number): TrackSegment {
-  const prev = existingSegments[existingSegments.length - 1];
-  if (!prev) throw new Error('Cannot generate a road segment without existing track');
-
-  for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
-    const candidate = createRandomCandidate(prev, distance);
-    if (!overlapsExistingRoad(candidate, existingSegments)) return candidate;
-  }
-
-  return createSafeFallback(existingSegments, distance);
-}
-
-export function extendTrack(
-  existingSegments: TrackSegment[],
-  count: number,
-  distance: number,
-  backtrackableTail = 0,
-): TrackSegment[] {
-  const targetLength = existingSegments.length + count;
-  const lockedLength = Math.max(1, existingSegments.length - backtrackableTail);
-  const segments = [...existingSegments];
-  let backtracks = 0;
-
-  while (segments.length < targetLength) {
-    try {
-      segments.push(generateNextSegment(segments, distance));
-    } catch (error) {
-      if (segments.length <= lockedLength || backtracks >= MAX_EXTENSION_BACKTRACKS) throw error;
-      segments.pop();
-      backtracks++;
-    }
-  }
-
-  return segments;
-}
-
-export function generateInitialTrack(): TrackSegment[] {
-  const first = createStraight({ x: 0, z: 0 }, 0, 32);
-  return extendTrack([first], SEGMENT_BUFFER_AHEAD - 1, 0);
-}
-
-export function isOnRoad(
-  pos: Vec2,
-  segments: TrackSegment[],
-  currentIdx: number,
-  halfWidth: number,
-): boolean {
-  const checkStart = Math.max(0, currentIdx - 2);
-  const checkEnd = Math.min(segments.length, currentIdx + 6);
-
-  for (let i = checkStart; i < checkEnd; i++) {
-    const seg = segments[i];
-
-    if (seg.type === 'straight') {
-      const dx = pos.x - seg.start.x;
-      const dz = pos.z - seg.start.z;
-      const fwdX = Math.cos(seg.startHeading);
-      const fwdZ = Math.sin(seg.startHeading);
-      const along = dx * fwdX + dz * fwdZ;
-
-      if (along < -halfWidth || along > seg.length + halfWidth) continue;
-
-      const perpX = -fwdZ;
-      const perpZ = fwdX;
-      const perp = Math.abs(dx * perpX + dz * perpZ);
-
-      if (perp <= halfWidth) return true;
-    } else {
-      const dx = pos.x - seg.center.x;
-      const dz = pos.z - seg.center.z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-
-      if (Math.abs(dist - seg.radius) <= halfWidth) {
-        const angle = Math.atan2(dz, dx);
-        const startAngle = Math.atan2(
-          seg.start.z - seg.center.z,
-          seg.start.x - seg.center.x,
-        );
-
-        let delta = (angle - startAngle) * seg.direction;
-        while (delta < -0.1) delta += Math.PI * 2;
-        while (delta > Math.PI * 2 + 0.1) delta -= Math.PI * 2;
-
-        if (delta <= seg.sweepAngle + 0.2) return true;
-      }
-    }
-  }
-  return false;
+export function generateInitialTrack(seed = 1): TrackSegment[] {
+  return extendTrack([createStraight({ x: 0, z: 0 }, 0, 28)], SEGMENT_BUFFER_AHEAD - 1, 0, seed);
 }

@@ -1,63 +1,11 @@
-import { StyleSheet } from 'react-native';
-
+import { Platform, StyleSheet, type TextStyle } from 'react-native';
+export const UI = { cream: '#fff2d4', ink: '#203c35', orange: '#ed763f', muted: '#b8c9ad', cyan: '#85ddd1' };
 export const uiStyles = StyleSheet.create({
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-    zIndex: 10,
-  },
-  overlayContent: {
-    alignItems: 'center',
-  },
-  title: {
-    color: '#ffffff',
-    fontSize: 56,
-    fontWeight: '800',
-    textAlign: 'center',
-    textShadowColor: 'rgba(0, 0, 0, 0.5)',
-    textShadowOffset: { height: 4, width: 0 },
-    textShadowRadius: 20,
-  },
-  gameOverTitle: {
-    color: '#e63946',
-  },
-  subtitle: {
-    color: 'rgba(255, 255, 255, 0.74)',
-    fontSize: 17,
-    fontWeight: '600',
-    marginTop: 16,
-    textAlign: 'center',
-  },
-  stats: {
-    flexDirection: 'row',
-    gap: 28,
-    marginTop: 24,
-  },
-  stat: {
-    alignItems: 'center',
-    minWidth: 76,
-  },
-  statValue: {
-    color: '#ffffff',
-    fontSize: 28,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  statLabel: {
-    color: 'rgba(255, 255, 255, 0.56)',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
-    marginTop: 5,
-    textAlign: 'center',
-    textTransform: 'uppercase',
-  },
-  shadowText: {
-    textShadowColor: 'rgba(0, 0, 0, 0.62)',
-    textShadowOffset: { height: 2, width: 0 },
-    textShadowRadius: 10,
-  },
+  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 20, backgroundColor: 'rgba(22,43,34,0.35)' },
+  panel: { backgroundColor: 'rgba(27,53,44,0.97)', borderRadius: 24, padding: 24, borderWidth: 1, borderColor: 'rgba(255,241,207,0.15)' },
+  eyebrow: { color: UI.muted, fontSize: 10, fontWeight: '800', letterSpacing: 2.3, textTransform: 'uppercase' },
+  title: { color: UI.cream, fontSize: 36, lineHeight: 40, fontWeight: '900', letterSpacing: -1.8 },
+  body: { color: '#d4dfc8', fontSize: 14, lineHeight: 21 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  shadowText: Platform.OS === 'web' ? ({ textShadow: '0px 2px 6px rgba(20,39,29,0.35)' } as TextStyle) : { textShadowColor: 'rgba(20,39,29,0.35)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 6 },
 });

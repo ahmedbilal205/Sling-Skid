@@ -35,8 +35,14 @@ export function useThrottledGameSnapshot<T>(
   selectorRef.current = selector;
 
   useEffect(() => {
-    const unsubscribe = useGameStore.subscribe(() => {
+    const unsubscribe = useGameStore.subscribe((next, previous) => {
       dirtyRef.current = true;
+      if (next.phase !== previous.phase || next.runId !== previous.runId) {
+        const selected = selectorRef.current(next);
+        valueRef.current = selected;
+        setValue(selected);
+        dirtyRef.current = false;
+      }
     });
     const interval = setInterval(() => {
       if (!dirtyRef.current) return;

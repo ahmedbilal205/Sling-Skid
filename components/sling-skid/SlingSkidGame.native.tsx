@@ -1,127 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { LogBox, PixelRatio, StyleSheet, Text, View } from 'react-native';
-
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PixelRatio, StyleSheet, View } from 'react-native';
 import { WebGpuFiberCanvas } from '@/components/webgpu/webgpu-fiber-canvas';
-
 import GameScene from './scene/GameScene';
 import { useGameStore } from './store/gameStore';
-import GameOverScreen from './ui/GameOverScreen';
-import HUD from './ui/HUD';
-import StartScreen from './ui/StartScreen';
-import SwingFeedback from './ui/SwingFeedback';
-
-function ErrorFallback({ message }: { message: string }) {
-  return (
-    <View style={styles.fallback}>
-      <Text style={styles.fallbackTitle}>WebGPU unavailable</Text>
-      <Text style={styles.fallbackBody}>{message}</Text>
-      <Text style={styles.fallbackHint}>Use a development build on Android and ensure WebGPU is available on the device.</Text>
-    </View>
-  );
-}
-
+import { useGameInput } from './useGameInput';
+import { useLowQuality } from './scene/quality';
+import { usePresentationStore } from './scene/presentationStore';
+import GameOverlays, { GameError } from './ui/GameOverlays';
+const CAMERA = { fov: 64, near: 0.1, far: 280 };
 export default function SlingSkidGame() {
-  const phase = useGameStore((s) => s.phase);
-  const triggerSling = useGameStore((s) => s.triggerSling);
-  const releaseSling = useGameStore((s) => s.releaseSling);
-  const inputHeldRef = useRef(false);
+  const phase = useGameStore(s => s.phase);
+  const input = useGameInput();
+  const low = useLowQuality();
   const [error, setError] = useState<Error | null>(null);
-
-  useEffect(() => {
-    LogBox.ignoreLogs([
-      'THREE.THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.',
-    ]);
-  }, []);
-
-  const handlePressIn = useCallback(() => {
-    if (phase === 'playing' && !inputHeldRef.current) {
-      inputHeldRef.current = true;
-      triggerSling();
-    }
-  }, [phase, triggerSling]);
-
-  const handlePressOut = useCallback(() => {
-    if (inputHeldRef.current) {
-      inputHeldRef.current = false;
-      releaseSling();
-    }
-  }, [releaseSling]);
-
-  return (
-    <View style={styles.screen}>
-      {error ? (
-        <ErrorFallback message={error.message} />
-      ) : (
-        <WebGpuFiberCanvas
-          antialias={false}
-          camera={{ fov: 55, near: 0.1, far: 250 }}
-          dpr={Math.min(PixelRatio.get(), 2)}
-          onError={setError}
-          onReady={() => setError(null)}
-          powerPreference="high-performance"
-          style={styles.canvas}
-        >
-          <GameScene />
-        </WebGpuFiberCanvas>
-      )}
-
-      {phase === 'playing' ? (
-        <View
-          onResponderGrant={handlePressIn}
-          onResponderRelease={handlePressOut}
-          onResponderTerminate={handlePressOut}
-          onStartShouldSetResponder={() => true}
-          onTouchCancel={handlePressOut}
-          onTouchEnd={handlePressOut}
-          onTouchStart={handlePressIn}
-          style={styles.tapLayer}
-        />
-      ) : null}
-
-      <HUD />
-      <SwingFeedback />
-      <StartScreen />
-      <GameOverScreen />
-    </View>
-  );
+  const scene = useMemo(() => <GameScene />, []);
+  const onError = useCallback((error: Error) => { setError(error); usePresentationStore.getState().setReady(false); }, []);
+  useEffect(() => () => usePresentationStore.getState().setReady(false), []);
+  return <View style={styles.screen}>
+    {!error && <WebGpuFiberCanvas antialias={false} camera={CAMERA} dpr={Math.min(PixelRatio.get(), low ? 1 : 1.5)}
+      onError={onError} powerPreference="high-performance" style={styles.canvas}>{scene}</WebGpuFiberCanvas>}
+    {phase === 'playing' && !error && <View style={styles.tapLayer} onStartShouldSetResponder={() => true}
+      onResponderGrant={event => input.begin(`touch:${event.nativeEvent.identifier}`)}
+      onResponderEnd={event => event.nativeEvent.changedTouches.forEach(touch => input.end(`touch:${touch.identifier}`))}
+      onResponderRelease={event => input.end(`touch:${event.nativeEvent.identifier}`)}
+      onResponderTerminationRequest={() => true} onResponderTerminate={input.cancel} />}
+    <GameOverlays />
+    {error && <GameError message="WebGPU could not start on this device. Close and reopen the development build to try again." />}
+  </View>;
 }
-
-const styles = StyleSheet.create({
-  canvas: {
-    flex: 1,
-  },
-  fallback: {
-    backgroundColor: '#081223',
-    borderColor: '#1e293b',
-    borderRadius: 8,
-    borderWidth: 1,
-    marginHorizontal: 20,
-    marginTop: 96,
-    padding: 20,
-  },
-  fallbackBody: {
-    color: '#cbd5e1',
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  fallbackHint: {
-    color: '#94a3b8',
-    fontSize: 13,
-    lineHeight: 20,
-    marginTop: 12,
-  },
-  fallbackTitle: {
-    color: '#f8fafc',
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 10,
-  },
-  screen: {
-    backgroundColor: '#1b6f63',
-    flex: 1,
-  },
-  tapLayer: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 1,
-  },
-});
+const styles = StyleSheet.create({ screen: { flex: 1, backgroundColor: '#7d995a' }, canvas: { flex: 1 }, tapLayer: { ...StyleSheet.absoluteFillObject, zIndex: 1 } });

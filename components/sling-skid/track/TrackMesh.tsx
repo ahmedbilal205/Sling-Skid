@@ -1,174 +1,101 @@
 /* eslint-disable react/no-unknown-property */
-
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
+import { CHARGE_SECONDS, PALETTE, RELEASE_WINDOW_START, ROAD_HALF_WIDTH, ROAD_Y } from '../store/constants';
+import { getGameRuntimeState, useGameStore } from '../store/gameStore';
+import type { CarPose, TrackSegment } from '../store/types';
+import { sampleRoad, segmentLength, segmentPose } from './roadMath';
+import { useVisibleTrack } from './useVisibleTrack';
 
-import { ROAD_HALF_WIDTH } from '../store/constants';
-import { useGameStore } from '../store/gameStore';
-import type { TrackSegment } from '../store/types';
-
-const STRAIGHT_STEP = 4.5;
-const ARC_STEP = 3.2;
-const ROAD_Y = 0.08;
-const MAX_ROAD_PIECES = 1024;
-
-type RoadPiece = {
-  angle: number;
-  key: string;
-  length: number;
-  x: number;
-  z: number;
-};
-
-function sampleSegment(seg: TrackSegment): THREE.Vector2[] {
-  const pts: THREE.Vector2[] = [];
-
-  if (seg.type === 'straight') {
-    const steps = Math.max(2, Math.ceil(seg.length / STRAIGHT_STEP));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      pts.push(
-        new THREE.Vector2(
-          seg.start.x + Math.cos(seg.startHeading) * seg.length * t,
-          seg.start.z + Math.sin(seg.startHeading) * seg.length * t,
-        ),
-      );
+export function buildRoadBand(points: CarPose[], offset: number, width: number, y: number, textured = false) {
+  const positions = new Float32Array(points.length * 6);
+  const colors = new Float32Array(points.length * 6);
+  const indices: number[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    for (let side = 0; side < 2; side++) {
+      const d = offset + (side === 0 ? 1 : -1) * width / 2;
+      positions.set([p.x - Math.sin(p.heading) * d, y, p.z + Math.cos(p.heading) * d], i * 6 + side * 3);
+      const value = textured ? 0.94 + Math.sin(p.x * 1.9 + p.z * 2.3 + side * 4) * 0.045 : 1;
+      colors.set([value, value, value], i * 6 + side * 3);
     }
-  } else {
-    const startAngle = Math.atan2(
-      seg.start.z - seg.center.z,
-      seg.start.x - seg.center.x,
-    );
-    const arcLength = seg.radius * seg.sweepAngle;
-    const steps = Math.max(10, Math.ceil(arcLength / ARC_STEP));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const angle = startAngle + seg.sweepAngle * seg.direction * t;
-      pts.push(
-        new THREE.Vector2(
-          seg.center.x + Math.cos(angle) * seg.radius,
-          seg.center.z + Math.sin(angle) * seg.radius,
-        ),
-      );
-    }
+    if (i < points.length - 1) { const a = i * 2; indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
   }
-  return pts;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices); geo.computeVertexNormals(); geo.computeBoundingSphere();
+  return geo;
 }
-
-function gatherCenterline(segments: TrackSegment[]): THREE.Vector2[] {
-  const allPts: THREE.Vector2[] = [];
-  for (const seg of segments) {
-    const pts = sampleSegment(seg);
-    if (allPts.length > 0) pts.shift();
-    allPts.push(...pts);
-  }
-  return allPts;
-}
-
-function buildRoadPieces(points: THREE.Vector2[]): RoadPiece[] {
-  const pieces: RoadPiece[] = [];
-
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i];
-    const b = points[i + 1];
-    const dx = b.x - a.x;
-    const dz = b.y - a.y;
-    const length = Math.hypot(dx, dz);
-
-    if (length <= 0.001) continue;
-
-    pieces.push({
-      angle: Math.atan2(dz, dx),
-      key: `${i}-${a.x.toFixed(1)}-${a.y.toFixed(1)}`,
-      length: length + 0.55,
-      x: (a.x + b.x) * 0.5,
-      z: (a.y + b.y) * 0.5,
-    });
-  }
-
-  return pieces;
-}
-
-function offsetPoint(piece: RoadPiece, offset: number) {
-  const perpX = -Math.sin(piece.angle);
-  const perpZ = Math.cos(piece.angle);
-
-  return {
-    x: piece.x + perpX * offset,
-    z: piece.z + perpZ * offset,
-  };
-}
-
-function RoadStrip({
-  color,
-  offset = 0,
-  pieces,
-  width,
-  y,
-}: {
-  color: string;
-  offset?: number;
-  pieces: RoadPiece[];
-  width: number;
-  y: number;
+function Band({ points, width, offset = 0, y, color, textured = false }: {
+  points: CarPose[]; width: number; offset?: number; y: number; color: string; textured?: boolean;
 }) {
-  const meshRef = useRef<THREE.InstancedMesh>(null);
-  const dummy = useMemo(() => new THREE.Object3D(), []);
-
-  useLayoutEffect(() => {
-    const mesh = meshRef.current;
-    if (!mesh) return;
-
-    const count = Math.min(pieces.length, MAX_ROAD_PIECES);
-    mesh.count = count;
-
-    for (let index = 0; index < count; index++) {
-      const piece = pieces[index];
-      const pos = offsetPoint(piece, offset);
-      dummy.position.set(pos.x, y, pos.z);
-      dummy.rotation.set(0, -piece.angle, 0);
-      dummy.scale.set(piece.length, 1, 1);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(index, dummy.matrix);
-    }
-
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-  }, [dummy, offset, pieces, y]);
-
-  return (
-    <instancedMesh
-      ref={meshRef}
-      args={[undefined, undefined, MAX_ROAD_PIECES]}
-    >
-      <boxGeometry args={[1, 0.035, width]} />
-      <meshBasicMaterial color={color} />
-    </instancedMesh>
-  );
+  const geometry = useMemo(() => buildRoadBand(points, offset, width, y, textured), [points, offset, width, y, textured]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry} receiveShadow><meshLambertMaterial color={color} vertexColors /></mesh>;
 }
-
+function Dashes({ segments }: { segments: TrackSegment[] }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    let count = 0;
+    for (const segment of segments) {
+      const length = segmentLength(segment);
+      for (let s = Math.ceil(segment.startS / 7) * 7; s < segment.startS + length && count < 256; s += 7) {
+        const local = s - segment.startS;
+        const size = Math.min(2.6, length - local);
+        const p = segmentPose(segment, local + size / 2);
+        dummy.position.set(p.x, ROAD_Y + 0.012, p.z);
+        dummy.rotation.set(0, -p.heading, 0); dummy.scale.set(size, 1, 1); dummy.updateMatrix();
+        ref.current.setMatrixAt(count++, dummy.matrix);
+      }
+    }
+    ref.current.count = count; ref.current.instanceMatrix.needsUpdate = true; ref.current.computeBoundingSphere();
+  }, [segments, dummy]);
+  return <instancedMesh ref={ref} args={[undefined, undefined, 256]}>
+    <boxGeometry args={[1, 0.009, 0.1]} /><meshBasicMaterial color="#e5cc86" />
+  </instancedMesh>;
+}
+function ExitCue() {
+  const segment = useGameStore(s => s.segments[s.activeArcIndex >= 0 ? s.activeArcIndex : s.nextArcIndex]);
+  const ref = useRef<THREE.Mesh>(null);
+  const geometry = useMemo(() => {
+    if (segment?.type !== 'arc') return null;
+    const length = segmentLength(segment);
+    const points = Array.from({ length: 12 }, (_, i) => segmentPose(segment,
+      length * (RELEASE_WINDOW_START + (1 - RELEASE_WINDOW_START) * i / 11)));
+    return buildRoadBand(points, -segment.direction * (ROAD_HALF_WIDTH - 0.38), 0.32, ROAD_Y + 0.016);
+  }, [segment]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  useFrame(() => {
+    if (!ref.current) return;
+    const s = getGameRuntimeState();
+    const mat = ref.current.material as THREE.MeshBasicMaterial;
+    const charged = s.swing.chargedTime >= CHARGE_SECONDS;
+    mat.color.set(charged ? PALETTE.cyan : '#d0cfad');
+    mat.opacity = s.swing.releaseReady && charged ? 0.95 : 0.42;
+  });
+  return geometry ? <mesh ref={ref} geometry={geometry}><meshBasicMaterial color={PALETTE.cyan} transparent opacity={0.45} depthWrite={false} /></mesh> : null;
+}
 export default function TrackMesh() {
-  const segments = useGameStore((s) => s.segments);
-  const currentSegmentIndex = useGameStore((s) => s.currentSegmentIndex);
-
-  const visibleSegments = useMemo(() => {
-    const start = Math.max(0, currentSegmentIndex - 2);
-    const end = Math.min(segments.length, currentSegmentIndex + 14);
-    return segments.slice(start, end);
-  }, [segments, currentSegmentIndex]);
-
-  const roadPieces = useMemo(
-    () => buildRoadPieces(gatherCenterline(visibleSegments)),
-    [visibleSegments],
-  );
-
-  return (
-    <group>
-      <RoadStrip color="#3f2a0f" pieces={roadPieces} width={ROAD_HALF_WIDTH * 2 + 2.8} y={ROAD_Y} />
-      <RoadStrip color="#A8A8A8" pieces={roadPieces} width={ROAD_HALF_WIDTH * 2} y={ROAD_Y + 0.045} />
-      <RoadStrip color="#f0f0f0" offset={ROAD_HALF_WIDTH - 0.15} pieces={roadPieces} width={0.24} y={ROAD_Y + 0.09} />
-      <RoadStrip color="#f0f0f0" offset={-ROAD_HALF_WIDTH + 0.15} pieces={roadPieces} width={0.24} y={ROAD_Y + 0.09} />
-      <RoadStrip color="#ffd736" pieces={roadPieces} width={0.14} y={ROAD_Y + 0.12} />
-    </group>
-  );
+  const visible = useVisibleTrack();
+  const points = useMemo(() => {
+    const road = visible.flatMap((segment, i) => sampleRoad(segment, 1.6).slice(i === 0 ? 0 : 1));
+    if (visible[0]?.id === 0) {
+      const p = road[0];
+      road.unshift(...[-24, -16, -8].map(distance => ({ x: p.x + Math.cos(p.heading) * distance,
+        z: p.z + Math.sin(p.heading) * distance, heading: p.heading })));
+    }
+    return road;
+  }, [visible]);
+  return <group>
+    <Band points={points} width={ROAD_HALF_WIDTH * 2 + 2.8} y={ROAD_Y - 0.026} color={PALETTE.shoulder} textured />
+    <Band points={points} width={ROAD_HALF_WIDTH * 2} y={ROAD_Y} color={PALETTE.asphalt} textured />
+    <Band points={points} width={0.13} offset={ROAD_HALF_WIDTH - 0.07} y={ROAD_Y + 0.009} color={PALETTE.cream} />
+    <Band points={points} width={0.13} offset={-ROAD_HALF_WIDTH + 0.07} y={ROAD_Y + 0.009} color={PALETTE.cream} />
+    <Dashes segments={visible} />
+    <ExitCue />
+  </group>;
 }
