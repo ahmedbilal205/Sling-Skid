@@ -1,5 +1,6 @@
 import { Canvas } from '@react-three/fiber';
-import { Component, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { Component, type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { useIsClient } from '@/hooks/use-is-client';
 import { StyleSheet, View } from 'react-native';
 import * as THREE from 'three/webgpu';
 import GameScene from './scene/GameScene';
@@ -19,11 +20,10 @@ export default function SlingSkidGame() {
   const phase = useGameStore(s => s.phase);
   const { begin, end, cancel } = useGameInput();
   const low = useLowQuality();
-  const [client, setClient] = useState(false);
+  const client = useIsClient();
   const scene = useMemo(() => <GameScene />, []);
   const onCreated = useCallback(() => usePresentationStore.getState().setReady(false), []);
   useEffect(() => {
-    setClient(true);
     const keydown = (event: KeyboardEvent) => {
       if ((event.code === 'Escape' || event.key === 'Escape') && !event.repeat) {
         event.preventDefault(); cancel();
@@ -44,7 +44,7 @@ export default function SlingSkidGame() {
     };
   }, [begin, end, cancel]);
   return <View style={styles.screen}>
-    {client && <WebGpuErrorBoundary><Canvas camera={CAMERA} shadows dpr={low ? 1 : 1.5} onCreated={onCreated}
+    {client && <WebGpuErrorBoundary><Canvas camera={CAMERA} shadows={{ type: THREE.PCFShadowMap }} dpr={low ? 1 : 1.5} onCreated={onCreated}
       gl={async props => {
         const renderer = new THREE.WebGPURenderer({ alpha: false, antialias: true, canvas: props.canvas as HTMLCanvasElement });
         await renderer.init(); renderer.shadowMap.enabled = true;
@@ -66,5 +66,5 @@ export default function SlingSkidGame() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#7d995a' },
   canvas: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  tapLayer: { ...StyleSheet.absoluteFillObject, zIndex: 1, touchAction: 'none' },
+  tapLayer: { ...StyleSheet.absoluteFill, zIndex: 1, touchAction: 'none' },
 });

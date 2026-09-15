@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGameStore } from '../store/gameStore';
@@ -14,8 +14,12 @@ export default function SwingFeedback() {
   const reduced = useGameStore(s => s.settings.reducedMotion);
   const exitGuide = useGameStore(s => s.settings.exitGuide);
   const ready = useGameStore(s => s.swing.releaseReady);
-  const [popup, setPopup] = useState<{ title: string; points: number; color: string } | null>(null);
-  const progress = useRef(new Animated.Value(0)).current;
+  const [dismissedTurn, setDismissedTurn] = useState<typeof lastTurn>(null);
+  const popup = lastTurn && lastTurn !== dismissedTurn ? {
+    title: lastTurn.slingshot ? 'SLINGSHOT!' : lastTurn.quality === 'perfect' ? 'BEAUTIFUL LINE' : lastTurn.quality === 'good' ? 'NICE TURN' : 'TURN COMPLETE',
+    points: lastTurn.points, color: lastTurn.slingshot ? UI.cyan : UI.cream,
+  } : null;
+  const [progress] = useState(() => new Animated.Value(0));
 
   const { active, held, window, charged, edge, inside, turns, approach, exiting, preview } = useThrottledGameSnapshot(s => {
     const arc = s.segments[s.activeArcIndex], next = s.segments[s.nextArcIndex];
@@ -29,19 +33,15 @@ export default function SwingFeedback() {
         ? `${describeBend(next)} · ${Math.ceil(distance)} M` : null };
   });
   useEffect(() => {
-    if (!lastTurn) { setPopup(null); return; }
-    const r = lastTurn;
-    setPopup({ title: r.slingshot ? 'SLINGSHOT!' : r.quality === 'perfect' ? 'BEAUTIFUL LINE' : r.quality === 'good' ? 'NICE TURN' : 'TURN COMPLETE',
-      points: r.points, color: r.slingshot ? UI.cyan : UI.cream });
+    if (!lastTurn) return;
     progress.setValue(0);
     const animation = Animated.sequence([
       Animated.timing(progress, { toValue: 1, duration: reduced ? 0 : 140, useNativeDriver: Platform.OS !== 'web' }),
       Animated.delay(600), Animated.timing(progress, { toValue: 0, duration: reduced ? 0 : 180, useNativeDriver: Platform.OS !== 'web' }),
     ]);
-    animation.start(({ finished }) => { if (finished) setPopup(null); });
+    animation.start(({ finished }) => { if (finished) setDismissedTurn(lastTurn); });
     return () => animation.stop();
   }, [lastTurn, runId, progress, reduced]);
-  useEffect(() => { setPopup(null); }, [runId]);
   if (phase !== 'playing') return null;
   const text = ready && held ? charged ? 'RELEASE NOW · SLINGSHOT' : 'RELEASE · EXIT STRAIGHT'
     : exiting && held ? 'RELEASE · YOU’RE STILL TURNING'
@@ -65,7 +65,7 @@ export default function SwingFeedback() {
   </View>;
 }
 const styles = StyleSheet.create({
-  layer: { ...StyleSheet.absoluteFillObject, zIndex: 6 },
+  layer: { ...StyleSheet.absoluteFill, zIndex: 6 },
   cue: { position: 'absolute', alignSelf: 'center', backgroundColor: 'rgba(26,50,41,0.88)', borderRadius: 20,
     paddingHorizontal: 14, paddingVertical: 11, flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '92%' },
   ready: { borderWidth: 1, borderColor: 'rgba(133,221,209,0.55)' },

@@ -334,16 +334,17 @@ test('native presentation occurs once after the canvas frame, never during recur
 
 test('Android shadows use matching shader and GPU sampler comparison paths without a browser user agent', () => {
   const THREE = require('three/webgpu');
+  const NodeSampler = require('three/src/renderers/common/nodes/NodeSampler.js').default;
   const { configureNativeShadows } = load('components/webgpu/native-shadows.ts');
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'react-native' } });
   try {
     const renderer = new THREE.WebGPURenderer({ canvas: {} });
     renderer.shadowMap.enabled = true;
-    assert.equal(renderer.hasCompatibility(THREE.Compatibility.TEXTURE_COMPARE), true, 'reproduce the native detection gap');
+    // Query the backend directly: this CPU-only probe does not initialize a GPU.
+    assert.equal(renderer.backend.hasCompatibility(THREE.Compatibility.TEXTURE_COMPARE), true, 'reproduce the native detection gap');
     configureNativeShadows(renderer, 'android');
-    assert.equal(renderer.hasCompatibility(THREE.Compatibility.TEXTURE_COMPARE), false, 'shader builder must use manual comparison');
-    assert.equal(renderer.backend.hasCompatibility(THREE.Compatibility.TEXTURE_COMPARE), false, 'sampler and binding setup must agree');
+    assert.equal(renderer.backend.hasCompatibility(THREE.Compatibility.TEXTURE_COMPARE), false, 'shader, sampler and binding setup must use manual comparison');
     assert.equal(renderer.shadowMap.enabled, true, 'High retains actual shadows');
     assert.equal(renderer.shadowMap.type, THREE.PCFShadowMap);
     const configured = renderer.backend.hasCompatibility;
@@ -354,10 +355,11 @@ test('Android shadows use matching shader and GPU sampler comparison paths witho
 
     // Exercise Three's real sampler builder, intercepting only the GPU allocation.
     let descriptor;
-    renderer.backend.device = { createSampler(value) { descriptor = value; return {}; } };
+    renderer.backend.device = { createSampler(value) { descriptor = { ...value }; return {}; } };
     const depth = new THREE.DepthTexture(512, 512);
     depth.compareFunction = THREE.LessEqualCompare;
-    renderer.backend.textureUtils.updateSampler(depth);
+    const sampler = new NodeSampler('shadowSampler', new THREE.TextureNode(depth).compare(0.5));
+    renderer.backend.textureUtils.updateSampler(sampler);
     assert.equal(descriptor.compare, undefined, 'must not create a hardware comparison sampler on Adreno');
     assert.equal(descriptor.minFilter, 'nearest');
     assert.equal(descriptor.magFilter, 'nearest');
@@ -373,6 +375,7 @@ test('Android shadows use matching shader and GPU sampler comparison paths witho
     renderer.backend.compatibilityMode = false;
     assert.equal(sample(depth), 'textureLoad( shadow, coords, u32( 0 ) )');
     assert.equal(sample(new THREE.Texture()), 'textureLoad( shadow, coords, u32( 0 ) )');
+    renderer.backend.textureUtils.destroySampler(sampler);
     depth.dispose();
   } finally {
     if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
@@ -421,4 +424,696 @@ test('bursts terminate on approach and pruning never loses an active anchor or s
     assert.ok(state.segments.length <= C.SEGMENT_BUFFER_AHEAD + C.SEGMENT_CULL_BEHIND + 3);
   }
   assert.ok(sawPruning); assert.ok(completed > 5);
+});
+
+test('a 30-minute run and retries retain bounded track data and event history', () => {
+  const game = new GameEngine(42); game.start(42);
+  for (let i = 0; i < 60 * 60 * 30; i++) {
+    control(game); game.step();
+    assert.equal(game.state.phase, 'playing');
+    assert.ok(game.state.segments.length <= C.SEGMENT_BUFFER_AHEAD + C.SEGMENT_CULL_BEHIND + 3);
+    assert.ok(game.state.events.length <= 32);
+  }
+  assert.ok(game.state.turnsCompleted > 600);
+  assert.ok(game.state.segments[0].id > 1200);
+  for (let seed = 0; seed < 50; seed++) {
+    game.start(seed);
+    assert.equal(game.state.segments.length, C.SEGMENT_BUFFER_AHEAD);
+    assert.equal(game.state.events.length, 1);
+    assert.equal(game.state.turnsCompleted, 0);
+  }
+});
+
+test('streamed road bands reuse GPU attributes and release every buffer at teardown', () => {
+  const { createRoadBand, updateRoadBand, ROAD_POINT_CAPACITY } = load(root + 'track/roadGeometry.ts');
+  // Exercise the installed Three geometry manager with a tracking GPU-attribute
+  // backend. A geometry swap followed by late disposal used to leak old vertex
+  // buffers and delete the replacement's buffers in this version of Three.
+  const Geometries = require('three/src/renderers/common/Geometries.js').default;
+  const live = new Set(); let allocations = 0;
+  const attributes = { update(attribute) { if (!live.has(attribute)) allocations++; live.add(attribute); },
+    delete(attribute) { live.delete(attribute); } };
+  const info = { memory: { geometries: 0 }, render: { calls: 0 } };
+  const manager = new Geometries(attributes, info);
+  const geometry = createRoadBand();
+  const original = { ...geometry.attributes, index: geometry.index };
+  const renderObject = { geometry, material: {}, getAttributes: () => Object.values(geometry.attributes) };
+  let segments = track.generateInitialTrack(42);
+  for (let step = 0; step < 2000; step++) {
+    if (step % 200 === 0) segments = track.generateInitialTrack(step);
+    const points = segments.slice(0, 12).flatMap((segment, i) => math.sampleRoad(segment, 1.6).slice(i ? 1 : 0));
+    assert.ok(points.length + 3 < ROAD_POINT_CAPACITY, 'capacity includes the starting apron');
+    updateRoadBand(geometry, points, 0, 8, 0.02, true);
+    info.render.calls++;
+    manager.updateForRender(renderObject);
+    assert.equal(info.memory.geometries, 1);
+    assert.equal(live.size, 4);
+    assert.equal(geometry.drawRange.count, (points.length - 1) * 6);
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      assert.ok(Math.abs(original.position.getX(i * 2) - (p.x - Math.sin(p.heading) * 4)) < 0.001);
+      assert.ok(Math.abs(original.position.getZ(i * 2) - (p.z + Math.cos(p.heading) * 4)) < 0.001);
+      assert.equal(original.normal.getY(i * 2), 1);
+    }
+    segments = track.extendTrack(segments, 1, 0, 42).slice(1);
+  }
+  assert.equal(allocations, 4, 'no new GPU attribute allocations as the map advances or resets');
+  for (const [name, attribute] of Object.entries(original)) {
+    assert.equal(name === 'index' ? geometry.index : geometry.getAttribute(name), attribute);
+  }
+  updateRoadBand(geometry, [{ x: 100000, z: 200000, heading: 0 }, { x: 100002, z: 200000, heading: 0 }], 0, 8, 0.02);
+  assert.equal(geometry.boundingSphere.center.x, 100001, 'bounds ignore the unused buffer tail');
+  assert.ok(geometry.boundingSphere.radius < 5);
+  updateRoadBand(geometry, [], 0, 8, 0.02);
+  assert.equal(geometry.drawRange.count, 0);
+  assert.equal(geometry.boundingSphere.radius, 0);
+  geometry.dispose();
+  assert.equal(live.size, 0);
+  assert.equal(info.memory.geometries, 0);
+});
+
+async function loadRiggedCar() {
+  const THREE = require('three/webgpu');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const file = fs.readFileSync(path.resolve(__dirname, '../assets/models/police_car.rigged.glb'));
+  const bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
+  const texture = new THREE.Texture();
+  // Geometry/hierarchy/materials use the actual shipped GLB. Only image decoding needs a browser.
+  const loader = new GLTFLoader();
+  loader.register(() => ({ name: 'TestAtlas', loadTexture: () => Promise.resolve(texture) }));
+  const scene = (await loader.parseAsync(bytes, '')).scene;
+  const helpers = load(root + 'car/carRig.ts');
+  return { ...helpers, rig: helpers.bindCarRig(scene), THREE, texture };
+}
+
+test('native car loading extracts Android release drawables before reading texture bytes', async () => {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const evaluate = (file, imports, globals = {}) => {
+    const module = { exports: {} };
+    const code = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    new Function('require', 'module', 'exports', ...Object.keys(globals), code)(id => {
+      assert.ok(Object.hasOwn(imports, id), `Unexpected native dependency: ${id}`);
+      return imports[id];
+    }, module, module.exports, ...Object.values(globals));
+    return module.exports;
+  };
+  const model = fs.readFileSync(path.resolve(__dirname, '../assets/models/police_car.rigged.glb'));
+  const atlas = fs.readFileSync(path.resolve(__dirname, '../assets/models/police_car.texture.jpg'));
+  for (const build of ['android-release', 'android-debug', 'ios-release']) {
+    const metadata = [
+      { name: 'police_car.rigged', type: 'glb', hash: 'model', width: null, height: null },
+      { name: 'police_car.texture', type: 'jpg', hash: 'atlas', width: 2048, height: 2048 },
+    ];
+    const uri = id => build === 'android-release' ? `assets_models_${metadata[id].hash}`
+      : build === 'android-debug' ? `http://localhost:8081/assets/${metadata[id].name}.${metadata[id].type}`
+        : `file:///bundle/${metadata[id].name}.${metadata[id].type}`;
+    const downloads = [], reads = [], files = new Map();
+    // Run the installed Expo Asset implementation, including its Android drawable
+    // "already downloaded" shortcut. Only native I/O and image decoding are doubled.
+    const { Asset } = evaluate('node_modules/expo-asset/src/Asset.ts', {
+      '@react-native/assets-registry/registry': { getAssetByID: id => metadata[id] },
+      'expo-modules-core': { Platform: { OS: build.startsWith('android') ? 'android' : 'ios' } },
+      './AssetSources': {}, './AssetUris': {}, './ImageAssets': {},
+      './LocalAssets': { getLocalAssetUri: () => null },
+      './PlatformUtils': { IS_ENV_WITH_LOCAL_ASSETS: false },
+      './resolveAssetSource': { __esModule: true, default: id => ({ uri: uri(id) }) },
+      './ExpoAsset': { downloadAsync: async (source, hash, type) => {
+        downloads.push({ source, hash, type });
+        const localUri = `file:///cache/${hash}.${type}`;
+        files.set(localUri, hash === 'model' ? model : atlas);
+        return localUri;
+      } },
+    });
+    const imageAsset = Asset.fromModule(1);
+    if (build === 'android-release') {
+      assert.equal(imageAsset.downloaded, true);
+      assert.equal((await imageAsset.downloadAsync()).localUri, uri(1));
+      assert.equal(downloads.length, 0, 'ordinary downloadAsync skips drawable extraction');
+    }
+    let decoded = 0, closed = 0;
+    const { loadCarAsset } = evaluate(root + 'car/loadCarAsset.ts', {
+      'expo-asset': { Asset },
+      'expo-file-system': { File: class {
+        constructor(uri) { this.uri = uri; }
+        async arrayBuffer() {
+          assert.match(this.uri, /^file:\/\//, 'FileSystem cannot read a bare Android resource name');
+          reads.push(this.uri);
+          const file = files.get(this.uri);
+          assert.ok(file, 'resource bytes must have been extracted first');
+          return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
+        }
+      } },
+      'three/addons/loaders/GLTFLoader.js': { GLTFLoader }, 'three/webgpu': require('three/webgpu'),
+      '../../../assets/models/police_car.rigged.glb': 0,
+      '../../../assets/models/police_car.texture.jpg': 1,
+    }, { createImageBitmap: async bytes => {
+      assert.deepEqual(Buffer.from(bytes), atlas);
+      decoded++;
+      return { width: 2048, height: 2048, close: () => closed++ };
+    } });
+    const scene = await loadCarAsset();
+    const { bindCarRig, disposeCarAsset } = load(root + 'car/carRig.ts');
+    try {
+      assert.ok(bindCarRig(scene).body);
+      assert.deepEqual(downloads, metadata.map((asset, id) => ({ source: uri(id), hash: asset.hash, type: asset.type })));
+      assert.equal(reads.length, 2);
+      assert.equal(decoded, 1, 'one shared decoded atlas per mounted car');
+      if (build === 'android-release') assert.equal(imageAsset.localUri, uri(1), 'shared image metadata stays intact');
+    } finally { disposeCarAsset(scene); }
+    assert.equal(closed, 1);
+  }
+});
+
+test('the shipped original-car rig matches the physics footprint and retains a compact textured livery', async () => {
+  const { rig, THREE, disposeCarAsset } = await loadRiggedCar();
+  try {
+    let triangles = 0, primitives = 0, textured = 0;
+    rig.scene.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      primitives++;
+      triangles += (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3;
+      if (mesh.material.map) { textured++; assert.ok(mesh.geometry.attributes.uv); }
+    });
+    assert.ok(triangles < 6000 && triangles > 3900);
+    assert.ok(primitives <= 20); assert.equal(textured, 7, 'body, integrated lamps, and four textured wheels');
+    const point = new THREE.Vector3();
+    for (const wheel of rig.wheels) {
+      wheel.steer.getWorldPosition(point);
+      assert.ok(Math.abs(Math.abs(point.x) - C.WHEEL_HALF_TRACK) < 1e-6);
+      assert.ok(Math.abs(Math.abs(point.z) - C.WHEEL_HALF_BASE) < 1e-6);
+      const bounds = new THREE.Box3().setFromObject(wheel.spin);
+      assert.ok(Math.abs(bounds.min.y) < 1e-5, 'tires rest on local ground plane');
+      assert.ok(Math.abs(bounds.max.y - 2 * rig.wheelRadius) < .005);
+      assert.ok(Math.abs(bounds.getSize(point).z - 2 * rig.wheelRadius) < .01, 'tires remain round');
+    }
+    assert.ok(rig.beacons.every(material => material.emissive.getHex() !== 0));
+  } finally { disposeCarAsset(rig.scene); }
+});
+
+test('body roll and suspension move the tether socket without moving wheel contacts or steering pivots', async () => {
+  const { rig, THREE, disposeCarAsset } = await loadRiggedCar();
+  try {
+    const contacts = rig.wheels.map(wheel => wheel.steer.getWorldPosition(new THREE.Vector3()));
+    const socket = rig.socket.getWorldPosition(new THREE.Vector3());
+    const trunk = new THREE.Raycaster(socket, new THREE.Vector3(0, -1, 0))
+      .intersectObject(rig.scene.getObjectByName('Bodywork'), true)[0];
+    assert.ok(trunk && trunk.distance > .04 && trunk.distance < .15, 'tow ring sits just above the trunk');
+    rig.body.position.y += .04; rig.body.rotation.set(-.07, .12, -.1);
+    rig.wheels[0].steer.rotation.y = -.35; rig.wheels[0].spin.rotation.x = 1.7;
+    rig.scene.updateMatrixWorld(true);
+    rig.wheels.forEach((wheel, i) => assert.ok(wheel.steer.getWorldPosition(new THREE.Vector3()).distanceTo(contacts[i]) < 1e-8));
+    assert.ok(rig.socket.getWorldPosition(new THREE.Vector3()).distanceTo(socket) > .08);
+    assert.equal(rig.wheels[1].spin.rotation.x, 0, 'wheel spin pivots are independent');
+    assert.equal(rig.wheels[2].steer.rotation.y, 0, 'rear axle does not steer with the front');
+  } finally { disposeCarAsset(rig.scene); }
+});
+
+test('car teardown disposes each shared GPU resource and decoded atlas once', async () => {
+  const { rig, texture, disposeCarAsset } = await loadRiggedCar();
+  const resources = new Set([texture]);
+  let closed = 0; texture.image = { close: () => closed++ };
+  rig.scene.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    resources.add(mesh.geometry);
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) resources.add(material);
+  });
+  const disposed = new Map();
+  for (const resource of resources) resource.addEventListener('dispose', () => disposed.set(resource, (disposed.get(resource) ?? 0) + 1));
+  disposeCarAsset(rig.scene);
+  assert.equal(closed, 1);
+  assert.equal(disposed.size, resources.size);
+  for (const count of disposed.values()) assert.equal(count, 1);
+});
+
+
+test('native image uploads preserve GLB orientation despite the bridge optional-bool bug', () => {
+  const THREE = require('three/webgpu');
+  const { configureNativeTextureUploads } = load('components/webgpu/native-textures.ts');
+  for (const platform of ['android', 'ios']) {
+    const renderer = new THREE.WebGPURenderer({ canvas: {} });
+    const image = Object.freeze({ width: 2, height: 2, rows: ['red/green', 'blue/yellow'] });
+    let uploaded, destination, extent;
+    // Reproduce RN-WGPU 0.4.2's optional<bool> presence check at the bridge boundary.
+    renderer.backend.device = { queue: { copyExternalImageToTexture(source, target, size) {
+      uploaded = Object.hasOwn(source, 'flipY') ? [...source.source.rows].reverse() : [...source.source.rows];
+      // Three reuses and resets these descriptors after the synchronous GPU call.
+      destination = { ...target, origin: { ...target.origin } }; extent = { ...size };
+    } } };
+    const descriptor = { size: { width: 2, height: 2 } };
+    const texture = {};
+    const utils = renderer.backend.textureUtils;
+    utils._copyImageToTexture(image, texture, descriptor, 0, false, false);
+    assert.deepEqual(uploaded, ['blue/yellow', 'red/green'], 'reproduce upside-down upload before the fix');
+    configureNativeTextureUploads(renderer, platform);
+    utils._copyImageToTexture(image, texture, descriptor, 0, false, false);
+    assert.deepEqual(uploaded, image.rows, 'unflipped GLB pixels must match the web image');
+    assert.equal(destination.texture, texture);
+    const patched = utils._copyImageToTexture;
+    configureNativeTextureUploads(renderer, platform);
+    assert.equal(utils._copyImageToTexture, patched, 'do not wrap repeatedly on canvas resize');
+    utils._copyImageToTexture(image, texture, descriptor, 3, true, true, 1);
+    assert.deepEqual(uploaded, ['blue/yellow', 'red/green'], 'explicit true still flips exactly once');
+    assert.deepEqual(destination.origin, { x: 0, y: 0, z: 3 });
+    assert.equal(destination.mipLevel, 1); assert.equal(destination.premultipliedAlpha, true);
+    assert.deepEqual(extent, { width: 2, height: 2, depthOrArrayLayers: 1 });
+  }
+  const web = new THREE.WebGPURenderer({ canvas: {} });
+  const original = web.backend.textureUtils._copyImageToTexture;
+  configureNativeTextureUploads(web, 'web');
+  assert.equal(web.backend.textureUtils._copyImageToTexture, original);
+});
+
+test('lamps use original contoured body surfaces and native/web atlas bytes match', async () => {
+  const { rig, disposeCarAsset } = await loadRiggedCar();
+  try {
+    const body = rig.scene.getObjectByName('Bodywork');
+    const lamps = [];
+    body.traverse(mesh => { if (mesh.isMesh && ['Headlights', 'Taillights'].includes(mesh.material.name)) lamps.push(mesh); });
+    assert.equal(lamps.length, 2);
+    for (const lamp of lamps) {
+      assert.ok(lamp.material.map && lamp.material.emissiveMap, 'retain original lens detail in paint and glow');
+      assert.ok(lamp.geometry.index.count >= 60, 'use the contoured lens faces, not a pasted rectangle');
+      assert.deepEqual(lamp.position.toArray(), [0, 0, 0], 'lens geometry belongs to Bodywork');
+    }
+    assert.equal(rig.scene.getObjectByName('Headlight_-1'), undefined);
+    assert.equal(rig.scene.getObjectByName('Taillight_-1'), undefined);
+  } finally { disposeCarAsset(rig.scene); }
+  const glb = fs.readFileSync(path.resolve(__dirname, '../assets/models/police_car.rigged.glb'));
+  const jsonLength = glb.readUInt32LE(12), json = JSON.parse(glb.subarray(20, 20 + jsonLength));
+  assert.equal(json.images.length, 1);
+  const view = json.bufferViews[json.images[0].bufferView];
+  const imageOffset = 20 + jsonLength + 8 + (view.byteOffset ?? 0);
+  assert.deepEqual(glb.subarray(imageOffset, imageOffset + view.byteLength),
+    fs.readFileSync(path.resolve(__dirname, '../assets/models/police_car.texture.jpg')));
+});
+
+async function loadTrees() {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const file = fs.readFileSync(path.resolve(__dirname, '../assets/models/countryside_trees.glb'));
+  const scene = (await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '')).scene;
+  return { scene, file };
+}
+
+test('Blender trees have six distinct painted silhouettes, identity roots, and bounded geometry without textures', async () => {
+  const { scene, file } = await loadTrees();
+  const { TREE_VARIANTS } = load(root + 'track/treePlacement.ts');
+  const jsonLength = file.readUInt32LE(12), json = JSON.parse(file.subarray(20, 20 + jsonLength));
+  assert.ok(file.length < 350000);
+  assert.equal(json.images, undefined); assert.equal(json.textures, undefined);
+  assert.equal(json.meshes.length, 6); assert.equal(json.materials.length, 1);
+  let total = 0;
+  for (const variant of TREE_VARIANTS) {
+    const mesh = scene.getObjectByName(variant.name);
+    assert.ok(mesh?.isMesh); assert.ok(!Array.isArray(mesh.material));
+    assert.deepEqual(mesh.position.toArray(), [0, 0, 0]);
+    assert.deepEqual(mesh.quaternion.toArray(), [0, 0, 0, 1]);
+    assert.deepEqual(mesh.scale.toArray(), [1, 1, 1]);
+    const { position, color } = mesh.geometry.attributes;
+    assert.ok(color && mesh.material.vertexColors); assert.equal(color.count, position.count);
+    assert.equal(mesh.geometry.attributes.uv, undefined, 'do not upload unused UV buffers');
+    assert.equal(mesh.material.map, null); assert.equal(mesh.material.transparent, false);
+    const colors = new Set();
+    let minY = Infinity, maxY = -Infinity, maxRadius = 0;
+    for (let i = 0; i < position.count; i++) {
+      minY = Math.min(minY, position.getY(i)); maxY = Math.max(maxY, position.getY(i));
+      maxRadius = Math.max(maxRadius, Math.hypot(position.getX(i), position.getZ(i)));
+      colors.add([color.getX(i), color.getY(i), color.getZ(i)].map(v => v.toFixed(2)).join(','));
+    }
+    assert.ok(colors.size > 20, `${variant.name} has bark and painted canopy face variation`);
+    assert.ok(minY > -0.1 && minY < 0.04, `${variant.name} is grounded: ${minY}`);
+    assert.ok(maxY <= variant.height && maxY > variant.height * .9);
+    assert.ok(maxRadius + .1 <= variant.radius, `${variant.name} canopy bounds leave room for wind`);
+    const triangles = mesh.geometry.index.count / 3; total += triangles;
+    assert.ok(triangles >= 400 && triangles <= 750);
+    mesh.geometry.dispose();
+  }
+  for (const material of new Set(scene.children.map(mesh => mesh.material))) material.dispose();
+  assert.ok(total <= 3500);
+});
+
+test('tree placement is seeded, varied, clear of driving space, and stable across horizon and quality changes', () => {
+  const { TREE_VARIANTS, TREE_POOL_CAPACITY, createTreePlacements } = load(root + 'track/treePlacement.ts');
+  const seen = new Set(); let lowCount = 0, highCount = 0;
+  for (let seed = 0; seed < 100; seed++) {
+    const segments = track.extendTrack(track.generateInitialTrack(seed), 24, 0, seed);
+    const houses = [{ x: 14, z: 20 }, { x: 65, z: -21 }];
+    const window = segments.slice(0, 12), trees = createTreePlacements(window, seed, houses);
+    assert.deepEqual(trees, createTreePlacements(window, seed, houses));
+    highCount += trees.length; lowCount += trees.filter(tree => tree.low).length;
+    const counts = TREE_VARIANTS.map(() => 0);
+    for (const tree of trees) {
+      seen.add(tree.variant); counts[tree.variant]++;
+      const bounds = TREE_VARIANTS[tree.variant], radius = bounds.radius * tree.width;
+      const clearance = C.ROAD_HALF_WIDTH + 1.6 + radius + bounds.height * tree.height * .45;
+      for (const road of window) {
+        assert.ok(math.distanceToSegment(tree, road) >= clearance);
+        if (road.type === 'arc') assert.ok(Math.hypot(tree.x - road.center.x, tree.z - road.center.z) >= 5 + radius);
+      }
+      for (const house of houses) assert.ok(Math.hypot(tree.x - house.x, tree.z - house.z) >= 4 + radius);
+    }
+    assert.ok(counts.every(count => count <= TREE_POOL_CAPACITY), `seed ${seed} must not silently truncate trees`);
+    // Surviving tree IDs retain their exact shape/pose when old segments are pruned
+    // or new clearance checks suppress candidates at the hidden edge of the horizon.
+    const shifted = new Map(createTreePlacements(segments.slice(1, 13), seed, houses).map(tree => [tree.id, tree]));
+    for (const tree of trees) if (shifted.has(tree.id)) assert.deepEqual(tree, shifted.get(tree.id));
+  }
+  assert.equal(seen.size, 6); assert.ok(lowCount > highCount * .45 && lowCount < highCount * .65);
+});
+
+test('tree pools retain all GPU buffers through streaming, low/high changes and retries, then dispose once', async () => {
+  const { scene } = await loadTrees();
+  const THREE = require('three/webgpu');
+  const { createTreeLibrary, updateTreeInstances } = load(root + 'track/treeLibrary.ts');
+  const { createTreePlacements, TREE_POOL_CAPACITY } = load(root + 'track/treePlacement.ts');
+  const library = createTreeLibrary(scene);
+  const original = library.pools.map(pool => ({ pool, geometry: pool.geometry, matrix: pool.instanceMatrix,
+    color: pool.instanceColor, phase: pool.geometry.getAttribute('treePhase') }));
+  const resources = new Set([library.material]);
+  const parent = new THREE.Group();
+  library.pools.forEach(pool => { resources.add(pool); resources.add(pool.geometry); parent.add(pool); });
+  const disposed = new Map();
+  for (const resource of resources) resource.addEventListener('dispose', () => disposed.set(resource, (disposed.get(resource) ?? 0) + 1));
+  let segments = track.generateInitialTrack(42);
+  const matrix = new THREE.Matrix4(), point = new THREE.Vector3();
+  for (let step = 0; step < 300; step++) {
+    if (step % 50 === 0) segments = track.generateInitialTrack(step);
+    const trees = createTreePlacements(segments.slice(0, 12), step < 50 ? 42 : step);
+    const low = step % 2 === 0;
+    updateTreeInstances(library, trees, low);
+    library.pools.forEach((pool, variant) => {
+      const expected = trees.filter(tree => tree.variant === variant && (!low || tree.low)).slice(0, TREE_POOL_CAPACITY);
+      assert.equal(pool.count, expected.length); assert.equal(pool.visible, expected.length > 0);
+      assert.equal(pool.castShadow, !low); assert.equal(pool.material, library.material);
+      assert.equal(pool.geometry, original[variant].geometry);
+      assert.equal(pool.instanceMatrix, original[variant].matrix);
+      assert.equal(pool.instanceColor, original[variant].color);
+      assert.equal(pool.geometry.getAttribute('treePhase'), original[variant].phase);
+      expected.forEach((tree, i) => {
+        pool.getMatrixAt(i, matrix); point.setFromMatrixPosition(matrix);
+        assert.ok(Math.abs(point.x - tree.x) < .002 && Math.abs(point.z - tree.z) < .002);
+        assert.ok(Math.abs(original[variant].phase.getX(i) - tree.phase) < 1e-6);
+        assert.ok(Math.abs(original[variant].color.getX(i) - tree.tint) < 1e-6);
+      });
+    });
+    segments = track.extendTrack(segments, 1, 0, 42).slice(1);
+  }
+  updateTreeInstances(library, [], true);
+  assert.ok(library.pools.every(pool => pool.count === 0 && !pool.visible));
+  library.dispose(); library.dispose();
+  assert.equal(parent.children.length, 0, 'remove disposed pools from the live scene');
+  assert.equal(disposed.size, resources.size);
+  for (const count of disposed.values()) assert.equal(count, 1);
+});
+
+async function loadBuildings() {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const file = fs.readFileSync(path.resolve(__dirname, '../assets/models/countryside_buildings.glb'));
+  const scene = (await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '')).scene;
+  return { scene, file };
+}
+
+test('Blender buildings export six complete painted models and centered sails within mobile budgets', async () => {
+  const THREE = require('three/webgpu');
+  const { scene, file } = await loadBuildings();
+  const { BUILDING_VARIANTS, WINDMILL_HUB } = load(root + 'track/buildingPlacement.ts');
+  const jsonLength = file.readUInt32LE(12), json = JSON.parse(file.subarray(20, 20 + jsonLength));
+  assert.ok(file.length < 450000); assert.equal(json.meshes.length, 7); assert.equal(json.materials.length, 1);
+  assert.equal(json.images, undefined); assert.equal(json.textures, undefined);
+  let triangles = 0;
+  for (const [index, name] of [...BUILDING_VARIANTS.map(v => v.name), 'Building_WindmillSails'].entries()) {
+    const mesh = scene.getObjectByName(name);
+    assert.ok(mesh?.isMesh && !Array.isArray(mesh.material));
+    assert.deepEqual(mesh.position.toArray(), [0, 0, 0]);
+    assert.deepEqual(mesh.quaternion.toArray(), [0, 0, 0, 1]);
+    assert.deepEqual(mesh.scale.toArray(), [1, 1, 1]);
+    assert.equal(mesh.material.vertexColors, true); assert.equal(mesh.material.transparent, false);
+    assert.equal(mesh.geometry.attributes.uv, undefined);
+    const { position, color } = mesh.geometry.attributes;
+    assert.equal(position.count, color.count);
+    mesh.geometry.computeBoundingBox();
+    const bounds = mesh.geometry.boundingBox;
+    const count = mesh.geometry.index.count / 3;
+    assert.ok(count >= 300 && count <= 1000); triangles += count;
+    if (index < BUILDING_VARIANTS.length) {
+      assert.ok(Math.abs(bounds.min.y) < .001, `${name} sits on the ground`);
+      assert.ok(bounds.max.y <= BUILDING_VARIANTS[index].height);
+      for (let i = 0; i < position.count; i++) {
+        assert.ok(Math.hypot(position.getX(i), position.getZ(i)) < BUILDING_VARIANTS[index].radius);
+      }
+    } else {
+      assert.ok(bounds.getCenter(new THREE.Vector3()).length() < .001, 'sails pivot around their center');
+      assert.deepEqual(mesh.userData.hub, WINDMILL_HUB);
+      assert.deepEqual(scene.getObjectByName('Building_Windmill').userData.rotorHub, WINDMILL_HUB);
+    }
+  }
+  // Gable wall normals must face outward: inverted walls disappear with backface culling.
+  const cottage = scene.getObjectByName('Building_Cottage'); scene.updateMatrixWorld(true);
+  const front = new THREE.Raycaster(new THREE.Vector3(2.1, 1.1, 10), new THREE.Vector3(0, 0, -1)).intersectObject(cottage)[0];
+  assert.ok(front && Math.abs(front.point.z - 1.8) < .005 && front.face.normal.z > .99);
+  assert.equal(triangles, 4760);
+  const materials = new Set();
+  scene.traverse(mesh => { if (mesh.isMesh) { mesh.geometry.dispose(); materials.add(mesh.material); } });
+  for (const material of materials) material.dispose();
+});
+
+test('buildings form seeded varied roadside plots with room for roofs, trees, anchors and sightlines across 100 seeds', () => {
+  const { createBuildingPlacements, BUILDING_VARIANTS, BUILDING_POOL_CAPACITY, buildingRoadClearance } = load(root + 'track/buildingPlacement.ts');
+  const { createTreePlacements, TREE_VARIANTS } = load(root + 'track/treePlacement.ts');
+  const seen = new Set(); let high = 0, low = 0;
+  for (let seed = 0; seed < 100; seed++) {
+    const segments = track.extendTrack(track.generateInitialTrack(seed), 30, 0, seed);
+    for (let start = 0; start < 30; start += 10) {
+      const window = segments.slice(start, start + 12), buildings = createBuildingPlacements(window, seed);
+      assert.deepEqual(buildings, createBuildingPlacements(window, seed));
+      const counts = BUILDING_VARIANTS.map(() => 0);
+      const later = new Map(createBuildingPlacements(segments.slice(start + 1, start + 13), seed).map(b => [b.id, b]));
+      for (const building of buildings) {
+        seen.add(building.variant); counts[building.variant]++; high++; if (building.low) low++;
+        if (later.has(building.id)) assert.deepEqual(building, later.get(building.id));
+        for (const road of window) {
+          assert.ok(math.distanceToSegment(building, road) >= buildingRoadClearance(building));
+          if (road.type === 'arc') assert.ok(Math.hypot(building.x - road.center.x, building.z - road.center.z) >= building.radius + 6);
+        }
+        for (const other of buildings) if (other !== building) {
+          assert.ok(Math.hypot(building.x - other.x, building.z - other.z) >= building.radius + other.radius + 3);
+        }
+      }
+      assert.ok(counts.every(count => count <= BUILDING_POOL_CAPACITY));
+      for (const tree of createTreePlacements(window, seed, buildings)) for (const building of buildings) {
+        assert.ok(Math.hypot(building.x - tree.x, building.z - tree.z) >= building.radius + 1 + TREE_VARIANTS[tree.variant].radius * tree.width);
+      }
+    }
+  }
+  assert.equal(seen.size, 6); assert.ok(low / high > .6 && low / high < .8);
+  const straight = [track.createStraight({ x: 0, z: 0 }, 0, 300)];
+  for (const building of createBuildingPlacements(straight, 42)) {
+    assert.ok(Math.cos(building.rotation) * -Math.sign(building.z) > .99, 'front doors face the road on both sides');
+  }
+});
+
+test('building bodies and windmill pools reuse buffers over streaming, quality changes and retries, and dispose once', async () => {
+  const { scene } = await loadBuildings();
+  const THREE = require('three/webgpu');
+  const { createBuildingLibrary, updateBuildingInstances } = load(root + 'track/buildingLibrary.ts');
+  const { createBuildingPlacements, BUILDING_VARIANTS } = load(root + 'track/buildingPlacement.ts');
+  const library = createBuildingLibrary(scene), parent = new THREE.Group();
+  const original = library.pools.map(pool => ({ matrix: pool.instanceMatrix, color: pool.instanceColor, geometry: pool.geometry }));
+  const resources = new Set([library.material]), disposed = new Map();
+  for (const pool of library.pools) { resources.add(pool); resources.add(pool.geometry); parent.add(pool); }
+  for (const resource of resources) resource.addEventListener('dispose', () => disposed.set(resource, (disposed.get(resource) ?? 0) + 1));
+  let segments = track.generateInitialTrack(42);
+  for (let step = 0; step < 300; step++) {
+    if (step % 50 === 0) segments = track.generateInitialTrack(step);
+    const buildings = createBuildingPlacements(segments.slice(0, 12), step < 50 ? 42 : step), low = step % 2 === 0;
+    updateBuildingInstances(library, buildings, low);
+    library.pools.forEach((pool, index) => {
+      const variant = index === BUILDING_VARIANTS.length ? 5 : index;
+      assert.equal(pool.count, buildings.filter(b => b.variant === variant && (!low || b.low)).length);
+      assert.equal(pool.castShadow, !low); assert.equal(pool.visible, pool.count > 0);
+      assert.equal(pool.instanceMatrix, original[index].matrix); assert.equal(pool.instanceColor, original[index].color);
+      assert.equal(pool.geometry, original[index].geometry); assert.equal(pool.material, library.material);
+    });
+    segments = track.extendTrack(segments, 1, 0, 42).slice(1);
+  }
+  updateBuildingInstances(library, [], true);
+  assert.ok(library.pools.every(pool => pool.count === 0 && !pool.visible));
+  library.dispose(); library.dispose();
+  assert.equal(parent.children.length, 0); assert.equal(disposed.size, resources.size);
+  for (const count of disposed.values()) assert.equal(count, 1);
+});
+
+test('windmill sails turn around the exported hub while the tower stays fixed and paused motion stays frozen', async () => {
+  const { scene } = await loadBuildings();
+  const THREE = require('three/webgpu');
+  const { createBuildingLibrary, updateBuildingInstances, animateWindmills } = load(root + 'track/buildingLibrary.ts');
+  const { BUILDING_VARIANTS, WINDMILL_HUB } = load(root + 'track/buildingPlacement.ts');
+  const library = createBuildingLibrary(scene);
+  const building = { id: 'mill', variant: 5, x: 42, z: -20, rotation: .7, scale: 1.02, radius: 3.9 * 1.02, tint: 1, phase: .3, low: true };
+  updateBuildingInstances(library, [building], false);
+  const body = library.pools[5], sails = library.pools[6];
+  const tower = new THREE.Matrix4(), matrix = new THREE.Matrix4(); body.getMatrixAt(0, tower);
+  const start = Array.from(sails.instanceMatrix.array);
+  const hub = new THREE.Vector3(...WINDMILL_HUB).applyMatrix4(tower);
+  const vertex = new THREE.Vector3(), position = sails.geometry.attributes.position;
+  for (let frame = 0; frame < 1500; frame++) {
+    animateWindmills(library, 1/60, true); sails.getMatrixAt(0, matrix);
+    assert.ok(new THREE.Vector3().setFromMatrixPosition(matrix).distanceTo(hub) < 1e-5);
+    if (frame % 60 === 0) for (let i = 0; i < position.count; i++) {
+      vertex.fromBufferAttribute(position, i).applyMatrix4(matrix);
+      assert.ok(Math.hypot(vertex.x - building.x, vertex.z - building.z) <= building.radius);
+      assert.ok(vertex.y <= BUILDING_VARIANTS[5].height * building.scale + .01);
+      assert.ok(sails.boundingSphere.containsPoint(vertex), 'animated sails remain inside their culling bounds');
+    }
+  }
+  assert.notDeepEqual(Array.from(sails.instanceMatrix.array), start);
+  body.getMatrixAt(0, matrix); assert.deepEqual(matrix.toArray(), tower.toArray());
+  const paused = Array.from(sails.instanceMatrix.array), time = library.time;
+  for (let i = 0; i < 60; i++) animateWindmills(library, 1/60, false);
+  assert.equal(library.time, time); assert.deepEqual(Array.from(sails.instanceMatrix.array), paused);
+  updateBuildingInstances(library, [building], true);
+  assert.deepEqual(Array.from(sails.instanceMatrix.array), paused, 'quality changes retain the current sail pose');
+  library.dispose();
+});
+
+async function loadStation() {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const file = fs.readFileSync(path.resolve(__dirname, '../assets/models/sling_station.glb'));
+  const scene = (await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '')).scene;
+  return { scene, file };
+}
+
+test('the Blender sling station has compact painted hardware, an articulated docking eye and a separate clasp', async () => {
+  const { scene, file } = await loadStation();
+  const { ANCHOR_SOCKET, createAnchorLibrary } = load(root + 'track/anchorRig.ts');
+  const length = file.readUInt32LE(12), json = JSON.parse(file.subarray(20, 20 + length));
+  assert.equal(json.meshes.length, 3); assert.equal(json.materials.length, 1);
+  assert.equal(json.images, undefined); assert.equal(json.textures, undefined); assert.ok(file.length < 180000);
+  let triangles = 0;
+  for (const name of ['Anchor_Base', 'Anchor_Head', 'Grapple_Clasp']) {
+    const mesh = scene.getObjectByName(name); assert.ok(mesh?.isMesh && !Array.isArray(mesh.material));
+    assert.deepEqual(mesh.position.toArray(), [0, 0, 0]); assert.deepEqual(mesh.quaternion.toArray(), [0, 0, 0, 1]); assert.deepEqual(mesh.scale.toArray(), [1, 1, 1]);
+    assert.ok(mesh.geometry.attributes.color); assert.equal(mesh.geometry.attributes.uv, undefined); assert.equal(mesh.material.transparent, false);
+    triangles += mesh.geometry.index.count / 3;
+    mesh.geometry.computeBoundingBox(); const box = mesh.geometry.boundingBox;
+    if (name === 'Anchor_Base') { assert.ok(box.min.y >= 0 && box.min.y < .02); assert.ok(box.max.x < 1.4); }
+    if (name === 'Anchor_Head') { assert.ok(box.max.y < 2.2); assert.deepEqual(mesh.userData.socket, ANCHOR_SOCKET); }
+  }
+  assert.equal(triangles, 2068);
+  createAnchorLibrary(scene).dispose();
+});
+
+test('anchor sockets keep their identity through turns and pause while visual updates cannot alter the simulation', async () => {
+  const { scene } = await loadStation();
+  const THREE = require('three/webgpu');
+  const { createAnchorLibrary, updateAnchorLibrary, getStationSocket } = load(root + 'track/anchorRig.ts');
+  const library = createAnchorLibrary(scene); library.connect();
+  const original = library.slots.map(slot => ({ base: slot.base.geometry, drum: slot.drum.geometry, socket: slot.socket }));
+  const gaugeMatrix = library.gauge.instanceMatrix, gaugeColor = library.gauge.instanceColor;
+  const seen = new Map(), point = new THREE.Vector3();
+  const game = new GameEngine(); game.start(42);
+  for (let frame = 0; frame < 3600; frame++) {
+    control(game); game.step();
+    const before = frame % 60 === 0 ? JSON.stringify(game.state) : null;
+    updateAnchorLibrary(library, game.state, game.renderPose(), 1/60, frame % 200 < 100);
+    if (before) assert.equal(JSON.stringify(game.state), before, 'presentation never mutates physics or rewards');
+    const s = game.state;
+    if (s.swing.engaged) {
+      const socket = getStationSocket(s.swing.turnId); assert.ok(socket);
+      if (seen.has(s.swing.turnId)) assert.equal(socket, seen.get(s.swing.turnId), 'a role change must not move a turn to a different slot');
+      else seen.set(s.swing.turnId, socket);
+      socket.getWorldPosition(point);
+      const center = s.segments[s.swing.anchorIndex].center;
+      assert.ok(Math.abs(Math.hypot(point.x - center.x, point.z - center.z) - 1.025) < 1e-6);
+      assert.ok(point.y > 1.35 && point.y < 1.8);
+    }
+    assert.ok(library.gauge.count <= 24);
+    assert.equal(library.gauge.instanceMatrix, gaugeMatrix); assert.equal(library.gauge.instanceColor, gaugeColor);
+    library.slots.forEach((slot, i) => { assert.equal(slot.base.geometry, original[i].base); assert.equal(slot.drum.geometry, original[i].drum); assert.equal(slot.socket, original[i].socket); });
+  }
+  assert.ok(seen.size > 10);
+  game.pause(); const time = library.time, positions = library.slots.map(slot => slot.head.position.toArray());
+  for (let frame = 0; frame < 60; frame++) updateAnchorLibrary(library, game.state, game.renderPose(), 1/60, true);
+  assert.equal(library.time, time); assert.deepEqual(library.slots.map(slot => slot.head.position.toArray()), positions);
+  assert.ok(library.slots.every(slot => !slot.base.castShadow && !slot.drum.castShadow), 'Low applies while paused');
+  game.start(7); updateAnchorLibrary(library, game.state, game.renderPose(), 1/60, false);
+  assert.ok(library.slots.every(slot => slot.impact < 0 && slot.release < 0 && slot.completion < 0), 'retry clears impulses and ripples');
+  library.dispose();
+});
+
+test('station teardown disposes shared resources once and a canceled load cannot clear the active docking registry', async () => {
+  const THREE = require('three/webgpu');
+  const { createAnchorLibrary, stationVisuals } = load(root + 'track/anchorRig.ts');
+  const active = createAnchorLibrary((await loadStation()).scene); active.connect();
+  const canceled = createAnchorLibrary((await loadStation()).scene); canceled.dispose();
+  assert.equal(stationVisuals.slots, active.slots); assert.equal(stationVisuals.clasp, active.clasp);
+  const parent = new THREE.Group(); parent.add(active.root, active.clasp);
+  const resources = new Set([active.gauge]);
+  for (const object of [active.root, active.clasp]) object.traverse(mesh => { if (mesh.isMesh) { resources.add(mesh.geometry); resources.add(mesh.material); } });
+  const disposed = new Map();
+  for (const resource of resources) resource.addEventListener('dispose', () => disposed.set(resource, (disposed.get(resource) ?? 0) + 1));
+  active.dispose(); active.dispose();
+  assert.equal(disposed.size, resources.size); for (const count of disposed.values()) assert.equal(count, 1);
+  assert.equal(parent.children.length, 0); assert.equal(stationVisuals.clasp, null); assert.equal(stationVisuals.slots.length, 0);
+});
+
+test('the braided cable meets both sockets and keeps a finite camera-facing width across viewpoints and recoil', () => {
+  const THREE = require('three/webgpu');
+  const { createTowCable, updateTowCable, CABLE_POINTS } = load(root + 'car/towCable.ts');
+  const cable = createTowCable(), geometry = cable.geometry;
+  const attributes = { ...geometry.attributes }, index = geometry.index;
+  const start = new THREE.Vector3(1200, 1.1, -430), end = new THREE.Vector3(1240, 1.63, -410);
+  const camera = new THREE.Vector3(), cameraUp = new THREE.Vector3(0, 1, 0);
+  const middle = new THREE.Vector3(), left = new THREE.Vector3(), right = new THREE.Vector3();
+  for (let frame = 0; frame < 1000; frame++) {
+    const extension = .02 + (frame % 100) / 100 * .98, angle = frame * .07;
+    camera.set(start.x + Math.cos(angle) * 30, 8 + frame % 70, start.z + Math.sin(angle) * 30);
+    updateTowCable(cable, { start, end, camera, cameraUp, viewScale: .002, extension, tension: frame % 60 / 60, time: frame / 60, release: 1 - extension, attachAge: 1, reducedMotion: frame % 2 === 0 });
+    const position = geometry.attributes.position;
+    for (const i of [0, 39, CABLE_POINTS - 1]) {
+      left.fromBufferAttribute(position, i * 4); right.fromBufferAttribute(position, i * 4 + 3);
+      middle.copy(left).add(right).multiplyScalar(.5);
+      const width = left.distanceTo(right); assert.ok(width >= .115 && width <= .401);
+      const side = left.clone().sub(right).normalize(), view = camera.clone().sub(middle).normalize();
+      assert.ok(Math.abs(side.dot(view)) < .002, 'rope width faces the camera, including near end-on views');
+      if (i === 0) assert.ok(middle.distanceTo(start) < .001);
+      if (i === CABLE_POINTS - 1) assert.ok(middle.distanceTo(start.clone().lerp(end, extension)) < .001);
+    }
+    assert.equal(geometry.attributes.position, attributes.position); assert.equal(geometry.attributes.color, attributes.color); assert.equal(geometry.index, index);
+    assert.ok(Array.from(position.array).every(Number.isFinite));
+  }
+  const zero = new THREE.Vector3(0, 1, 0);
+  updateTowCable(cable, { start: zero, end: zero, camera: zero, cameraUp, viewScale: .002, extension: 0, tension: 1, time: 0, release: 0, attachAge: 0, reducedMotion: true });
+  assert.ok(Array.from(geometry.attributes.position.array).every(Number.isFinite)); assert.ok(cable.tangent.length() > .99);
+  assert.equal(geometry.index.count / 3, 474); geometry.dispose();
+});
+
+test('the sling sweep stays clear of tree crowns and buildings on 100 seeded courses in both turn directions', () => {
+  const { distanceToSlingSweep } = load(root + 'track/slingClearance.ts');
+  const { createBuildingPlacements } = load(root + 'track/buildingPlacement.ts');
+  const { createTreePlacements, TREE_VARIANTS } = load(root + 'track/treePlacement.ts');
+  const seen = new Set();
+  for (let seed = 0; seed < 100; seed++) {
+    const segments = track.generateInitialTrack(seed);
+    const buildings = createBuildingPlacements(segments, seed);
+    const props = [...buildings, ...createTreePlacements(segments, seed, buildings).map(tree =>
+      ({ ...tree, radius: TREE_VARIANTS[tree.variant].radius * tree.width }))];
+    for (const arc of segments.filter(s => s.type === 'arc')) {
+      seen.add(arc.direction);
+      assert.equal(distanceToSlingSweep(arc.center, arc), 0);
+      for (let sample = 0; sample <= 20; sample++) {
+        const pose = math.segmentPose(arc, math.segmentLength(arc) * sample / 20);
+        const middle = { x: (pose.x + arc.center.x) / 2, z: (pose.z + arc.center.z) / 2 };
+        assert.ok(distanceToSlingSweep(middle, arc) < 1e-7);
+        for (const prop of props) {
+          const dx = pose.x - arc.center.x, dz = pose.z - arc.center.z;
+          const along = Math.max(0, Math.min(1, ((prop.x - arc.center.x) * dx + (prop.z - arc.center.z) * dz) / (dx * dx + dz * dz)));
+          assert.ok(Math.hypot(prop.x - arc.center.x - along * dx, prop.z - arc.center.z - along * dz) >= prop.radius + 1 - 1e-7,
+            `seed ${seed}, turn ${arc.id}: props must clear the whole cable, not just its anchor`);
+        }
+      }
+    }
+  }
+  assert.equal(seen.size, 2);
 });

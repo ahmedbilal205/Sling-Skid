@@ -7,31 +7,13 @@ import { getGameRuntimeState, useGameStore } from '../store/gameStore';
 import type { CarPose, TrackSegment } from '../store/types';
 import { sampleRoad, segmentLength, segmentPose } from './roadMath';
 import { useVisibleTrack } from './useVisibleTrack';
+import { createRoadBand, updateRoadBand } from './roadGeometry';
 
-export function buildRoadBand(points: CarPose[], offset: number, width: number, y: number, textured = false) {
-  const positions = new Float32Array(points.length * 6);
-  const colors = new Float32Array(points.length * 6);
-  const indices: number[] = [];
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i];
-    for (let side = 0; side < 2; side++) {
-      const d = offset + (side === 0 ? 1 : -1) * width / 2;
-      positions.set([p.x - Math.sin(p.heading) * d, y, p.z + Math.cos(p.heading) * d], i * 6 + side * 3);
-      const value = textured ? 0.94 + Math.sin(p.x * 1.9 + p.z * 2.3 + side * 4) * 0.045 : 1;
-      colors.set([value, value, value], i * 6 + side * 3);
-    }
-    if (i < points.length - 1) { const a = i * 2; indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setIndex(indices); geo.computeVertexNormals(); geo.computeBoundingSphere();
-  return geo;
-}
 function Band({ points, width, offset = 0, y, color, textured = false }: {
   points: CarPose[]; width: number; offset?: number; y: number; color: string; textured?: boolean;
 }) {
-  const geometry = useMemo(() => buildRoadBand(points, offset, width, y, textured), [points, offset, width, y, textured]);
+  const geometry = useMemo(() => createRoadBand(), []);
+  useLayoutEffect(() => updateRoadBand(geometry, points, offset, width, y, textured), [geometry, points, offset, width, y, textured]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <mesh geometry={geometry} receiveShadow><meshLambertMaterial color={color} vertexColors /></mesh>;
 }
@@ -61,14 +43,15 @@ function Dashes({ segments }: { segments: TrackSegment[] }) {
 function ExitCue() {
   const segment = useGameStore(s => s.segments[s.activeArcIndex >= 0 ? s.activeArcIndex : s.nextArcIndex]);
   const ref = useRef<THREE.Mesh>(null);
-  const geometry = useMemo(() => {
-    if (segment?.type !== 'arc') return null;
+  const geometry = useMemo(() => createRoadBand(12), []);
+  useLayoutEffect(() => {
+    if (segment?.type !== 'arc') { updateRoadBand(geometry, [], 0, 0, 0); return; }
     const length = segmentLength(segment);
     const points = Array.from({ length: 12 }, (_, i) => segmentPose(segment,
       length * (RELEASE_WINDOW_START + (1 - RELEASE_WINDOW_START) * i / 11)));
-    return buildRoadBand(points, -segment.direction * (ROAD_HALF_WIDTH - 0.38), 0.32, ROAD_Y + 0.016);
-  }, [segment]);
-  useEffect(() => () => geometry?.dispose(), [geometry]);
+    updateRoadBand(geometry, points, -segment.direction * (ROAD_HALF_WIDTH - 0.38), 0.32, ROAD_Y + 0.016);
+  }, [geometry, segment]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   useFrame(() => {
     if (!ref.current) return;
     const s = getGameRuntimeState();
@@ -77,7 +60,7 @@ function ExitCue() {
     mat.color.set(charged ? PALETTE.cyan : '#d0cfad');
     mat.opacity = s.swing.releaseReady && charged ? 0.95 : 0.42;
   });
-  return geometry ? <mesh ref={ref} geometry={geometry}><meshBasicMaterial color={PALETTE.cyan} transparent opacity={0.45} depthWrite={false} /></mesh> : null;
+  return <mesh ref={ref} geometry={geometry} visible={segment?.type === 'arc'}><meshBasicMaterial color={PALETTE.cyan} transparent opacity={0.45} depthWrite={false} /></mesh>;
 }
 export default function TrackMesh() {
   const visible = useVisibleTrack();

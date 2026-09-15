@@ -1,3 +1,6 @@
+"use no memo"; // Three objects are intentionally mutated outside React render.
+/* eslint-disable react-hooks/immutability -- Three owns mutable GPU objects updated by effects and frame callbacks. */
+
 /* eslint-disable react/no-unknown-property */
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -8,9 +11,14 @@ import { segmentRandom } from '../store/random';
 import { distanceToSegment, segmentLength, segmentPose } from './roadMath';
 import { useLowQuality } from '../scene/quality';
 import { useVisibleTrack } from './useVisibleTrack';
+import Trees from './Trees';
+import Buildings from './Buildings';
+import { createBuildingPlacements } from './buildingPlacement';
+import { createTreePlacements } from './treePlacement';
+import { distanceToSlingSweep } from './slingClearance';
 
 type Prop = { x: number; z: number; scale: number; heading: number; kind: number };
-type Shape = 'patch' | 'trunk' | 'crown' | 'bush' | 'rock' | 'post' | 'rail' | 'house' | 'roof' | 'sign' | 'chevron';
+type Shape = 'patch' | 'bush' | 'rock' | 'post' | 'rail' | 'sign' | 'chevron';
 function Instances({ props, shape, color, low }: { props: Prop[]; shape: Shape; color: string; low: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -18,17 +26,16 @@ function Instances({ props, shape, color, low }: { props: Prop[]; shape: Shape; 
     if (!ref.current) return;
     let count = 0;
     for (const prop of props) {
+      // Keep Low's remaining props at exactly the same positions as High.
+      if (low && ['patch', 'bush', 'rock'].includes(shape) &&
+        ((Math.floor(prop.x * 3) ^ Math.floor(prop.z * 5)) & 1)) continue;
       dummy.rotation.set(0, -prop.heading, 0);
       let y = 0, sx = 1, sy = 1, sz = 1;
       if (shape === 'patch') { y = 0.017 / prop.scale; sx = 3.5; sy = 2.8; sz = 1; dummy.rotation.x = -Math.PI / 2; }
-      if (shape === 'trunk') { y = 1.2; sx = 0.23; sy = 2.4; sz = 0.23; }
-      if (shape === 'crown') { y = 3.2; sx = 1.9; sy = 2.4; sz = 1.8; }
       if (shape === 'bush') { y = 0.55; sx = 1.3; sy = 0.9; sz = 1; }
       if (shape === 'rock') { y = 0.35; sx = 0.85; sy = 0.6; sz = 1.1; }
       if (shape === 'post') { y = 0.75; sx = 0.16; sy = 1.5; sz = 0.16; }
       if (shape === 'rail') { y = 0.9; sx = 3.6; sy = 0.13; sz = 0.11; }
-      if (shape === 'house') { y = 1.9; sx = 4.4; sy = 3.8; sz = 3.4; }
-      if (shape === 'roof') { y = 4.65; sx = 3.9; sy = 1.7; sz = 3.9; dummy.rotation.y += Math.PI / 4; }
       if (shape === 'sign') { y = 1.65; sx = 1.25; sy = 0.72; sz = 0.11; }
       if (shape === 'chevron') { y = 1.65; sx = 0.16; sy = 0.44; sz = 0.15; dummy.rotation.z = prop.kind === 7 ? Math.PI / 4 : -Math.PI / 4; }
       dummy.position.set(prop.x, y * prop.scale, prop.z);
@@ -36,10 +43,10 @@ function Instances({ props, shape, color, low }: { props: Prop[]; shape: Shape; 
       ref.current.setMatrixAt(count++, dummy.matrix);
     }
     ref.current.count = count; ref.current.instanceMatrix.needsUpdate = true; ref.current.computeBoundingSphere();
-  }, [props, shape, dummy]);
-  return <instancedMesh ref={ref} args={[undefined, undefined, 512]} castShadow={!low && ['crown', 'house'].includes(shape)} receiveShadow>
-    {shape === 'patch' ? <circleGeometry args={[1, 8]} /> : shape === 'crown' || shape === 'bush' || shape === 'rock' ? <icosahedronGeometry args={[1, shape === 'crown' ? 1 : 0]} />
-      : shape === 'roof' ? <coneGeometry args={[1, 1, 4]} /> : <boxGeometry args={[1, 1, 1]} />}
+  }, [props, shape, dummy, low]);
+  return <instancedMesh ref={ref} args={[undefined, undefined, 512]} receiveShadow>
+    {shape === 'patch' ? <circleGeometry args={[1, 8]} /> : shape === 'bush' || shape === 'rock' ? <icosahedronGeometry args={[1, 0]} />
+      : <boxGeometry args={[1, 1, 1]} />}
     <meshLambertMaterial color={color} />
   </instancedMesh>;
 }
@@ -53,7 +60,7 @@ export default function Environment() {
     for (const segment of visible) {
       const random = segmentRandom(seed ^ 0xabc123, segment.id);
       const length = segmentLength(segment);
-      for (let distance = 4; distance < length; distance += low ? 12 : 7) {
+      for (let distance = 4; distance < length; distance += 7) {
         const pose = segmentPose(segment, distance);
         for (const side of [-1, 1]) {
           const offset = side * (9 + random() * 22);
@@ -83,13 +90,16 @@ export default function Environment() {
       }
     }
     return result;
-  }, [visible, seed, low]);
-  const trees = useMemo(() => props.filter(p => p.kind === 0), [props]);
-  const bushes = useMemo(() => props.filter(p => p.kind === 1), [props]);
-  const rocks = useMemo(() => props.filter(p => p.kind === 2), [props]);
-  const houses = useMemo(() => props.filter(p => p.kind === 3), [props]);
-  const fences = useMemo(() => props.filter(p => p.kind === 4), [props]);
-  const signs = useMemo(() => props.filter(p => p.kind === 5), [props]);
+  }, [visible, seed]);
+  const houses = useMemo(() => createBuildingPlacements(visible, seed), [visible, seed]);
+  const openProps = useMemo(() => props.filter(p =>
+    (p.kind !== 1 && p.kind !== 2 || houses.every(house => Math.hypot(p.x - house.x, p.z - house.z) > house.radius + p.scale * 1.5)) &&
+    visible.every(road => road.type !== 'arc' || distanceToSlingSweep(p, road) > p.scale * (p.kind === 4 ? 1.9 : 1.5))), [props, houses, visible]);
+  const bushes = useMemo(() => openProps.filter(p => p.kind === 1), [openProps]);
+  const rocks = useMemo(() => openProps.filter(p => p.kind === 2), [openProps]);
+  const trees = useMemo(() => createTreePlacements(visible, seed, houses), [visible, seed, houses]);
+  const fences = useMemo(() => openProps.filter(p => p.kind === 4), [openProps]);
+  const signs = useMemo(() => openProps.filter(p => p.kind === 5), [openProps]);
   // A two-stroke chevron on each sign, offset toward the road-facing surface.
   const arrows = useMemo(() => signs.flatMap(p => [7, 8].map(kind => ({ ...p, kind,
     x: p.x + Math.sin(p.heading) * 0.08 + Math.cos(p.heading) * (kind === 7 ? -0.13 : 0.13),
@@ -102,12 +112,10 @@ export default function Environment() {
   return <group>
     <mesh ref={ground} rotation-x={-Math.PI / 2} receiveShadow><planeGeometry args={[900, 900]} /><meshLambertMaterial color={PALETTE.grass} /></mesh>
     <Instances props={bushes} shape="patch" color="#819451" low={low} />
-    <Instances props={trees} shape="trunk" color="#80644a" low={low} />
-    <Instances props={trees} shape="crown" color="#496f48" low={low} />
+    <Trees trees={trees} low={low} />
     <Instances props={bushes} shape="bush" color="#90a65e" low={low} />
     <Instances props={rocks} shape="rock" color="#a7ae92" low={low} />
-    <Instances props={houses} shape="house" color="#e2d4a8" low={low} />
-    <Instances props={houses} shape="roof" color="#a66e4f" low={low} />
+    <Buildings buildings={houses} low={low} />
     <Instances props={fences} shape="post" color="#e2d3a4" low={low} />
     <Instances props={fences} shape="rail" color="#d7c59a" low={low} />
     <Instances props={signs} shape="post" color="#8c8f72" low={low} />

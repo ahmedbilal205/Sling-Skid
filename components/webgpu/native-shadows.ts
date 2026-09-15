@@ -21,7 +21,7 @@ export function configureNativeShadows(
 ) {
   if (platform !== "android" || configuredBackends.has(renderer.backend)) return;
 
-  // Three detects Android from navigator.userAgent; react-native-wgpu uses "react-native".
+  // Three detects Android from navigator.userAgent; the native bridge uses "react-native".
   // Apply its existing shader-comparison fallback to native Android as well:
   // https://github.com/mrdoob/three.js/pull/32548
   // Override the backend so shader generation AND GPU sampler/binding setup agree.

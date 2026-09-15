@@ -1,5 +1,5 @@
 import { Platform, Animated, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGameStore } from '../store/gameStore';
 import { unlockGameAudio } from '../audio/gameAudio';
@@ -8,7 +8,7 @@ import { UI, uiStyles } from './styles';
 export default function GameOverScreen() {
   const phase = useGameStore(s => s.phase);
   const reduced = useGameStore(s => s.settings.reducedMotion);
-  const opacity = useRef(new Animated.Value(0)).current;
+  const [opacity] = useState(() => new Animated.Value(0));
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   useEffect(() => {

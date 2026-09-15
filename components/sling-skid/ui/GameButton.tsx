@@ -1,11 +1,11 @@
-import { useRef } from 'react';
+import { useState } from 'react';
 import { Platform, Animated, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 import { useGameStore } from '../store/gameStore';
 import { UI } from './styles';
 export default function GameButton({ label, onPress, secondary = false, disabled = false, style }: {
   label: string; onPress: () => void; secondary?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>;
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const [scale] = useState(() => new Animated.Value(1));
   const reduced = useGameStore(s => s.settings.reducedMotion);
   const animate = (value: number) => Animated.timing(scale, { toValue: value, duration: reduced ? 0 : 85, useNativeDriver: Platform.OS !== 'web' }).start();
   return <Animated.View style={[{ transform: [{ scale }] }, style]}>

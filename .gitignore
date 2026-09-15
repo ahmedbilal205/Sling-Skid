@@ -36,6 +36,11 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# Blender's rolling save backups (keep the named original and rigged .blend sources)
+art/car/*.blend[0-9]*
+art/environment/*.blend[0-9]*
+art/sling/*.blend[0-9]*
+
 app-example
 
 # generated native folders

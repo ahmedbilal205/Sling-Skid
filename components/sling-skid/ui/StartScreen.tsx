@@ -8,7 +8,7 @@ import { UI, uiStyles } from './styles';
 export default function StartScreen() {
   const phase = useGameStore(s => s.phase);
   const start = useGameStore(s => s.startGame);
-  const ready = usePresentationStore(s => s.ready);
+  const ready = usePresentationStore(s => s.ready && s.carStatus === 'ready' && s.treesStatus === 'ready' && s.buildingsStatus === 'ready' && s.slingStatus === 'ready');
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   if (phase !== 'menu') return null;

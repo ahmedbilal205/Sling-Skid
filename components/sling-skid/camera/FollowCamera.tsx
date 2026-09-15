@@ -7,7 +7,7 @@ import { CameraRig } from './CameraRig';
 export default function FollowCamera() {
   const { camera, size } = useThree();
   const rig = useRef<CameraRig | null>(null);
-  if (!rig.current) rig.current = new CameraRig();
+  if (rig.current === null) rig.current = new CameraRig();
   useFrame((_, delta) => {
     rig.current!.update(camera as PerspectiveCamera, size, getGameRuntimeState(), getGameRenderPose(), delta);
   });

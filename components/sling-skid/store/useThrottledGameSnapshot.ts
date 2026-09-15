@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useGameStore, type GameState } from './gameStore';
 
@@ -28,11 +28,11 @@ export function useThrottledGameSnapshot<T>(
   fps = 10,
 ): T {
   const selectorRef = useRef(selector);
-  const valueRef = useRef(selector(useGameStore.getState()));
+  const [value, setValue] = useState(() => selector(useGameStore.getState()));
+  const valueRef = useRef(value);
   const dirtyRef = useRef(false);
-  const [value, setValue] = useState(valueRef.current);
 
-  selectorRef.current = selector;
+  useLayoutEffect(() => { selectorRef.current = selector; }, [selector]);
 
   useEffect(() => {
     const unsubscribe = useGameStore.subscribe((next, previous) => {

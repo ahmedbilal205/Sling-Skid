@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGameStore } from '../store/gameStore';
@@ -14,7 +14,7 @@ export default function HUD() {
     score: Math.floor(s.score), distance: Math.floor(s.distance), speed: s.speed, combo: s.combo,
     multiplier: s.multiplier, edge: Math.round(s.edgeWarning * 10) / 10, burst: s.burstRemaining > 0,
   }));
-  const scale = useRef(new Animated.Value(1)).current;
+  const [scale] = useState(() => new Animated.Value(1));
   useEffect(() => {
     scale.setValue(reduced ? 1 : 1.18);
     Animated.spring(scale, { toValue: 1, friction: 7, tension: 150, useNativeDriver: Platform.OS !== 'web' }).start();
@@ -36,8 +36,8 @@ export default function HUD() {
   </View>;
 }
 const styles = StyleSheet.create({
-  hud: { ...StyleSheet.absoluteFillObject, zIndex: 5 },
-  edge: { ...StyleSheet.absoluteFillObject, borderLeftWidth: 3, borderRightWidth: 3, borderColor: UI.orange },
+  hud: { ...StyleSheet.absoluteFill, zIndex: 5 },
+  edge: { ...StyleSheet.absoluteFill, borderLeftWidth: 3, borderRightWidth: 3, borderColor: UI.orange },
   top: { position: 'absolute', left: 20, right: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   label: { color: UI.cream, fontSize: 8, fontWeight: '900', letterSpacing: 2, marginBottom: 3 },
   score: { color: UI.cream, fontSize: 34, lineHeight: 37, letterSpacing: -1.5, fontWeight: '900', fontVariant: ['tabular-nums'] },

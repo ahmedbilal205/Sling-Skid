@@ -28,4 +28,4 @@ export default function SlingSkidGame() {
     {error && <GameError message="WebGPU could not start on this device. Close and reopen the development build to try again." />}
   </View>;
 }
-const styles = StyleSheet.create({ screen: { flex: 1, backgroundColor: '#7d995a' }, canvas: { flex: 1 }, tapLayer: { ...StyleSheet.absoluteFillObject, zIndex: 1 } });
+const styles = StyleSheet.create({ screen: { flex: 1, backgroundColor: '#7d995a' }, canvas: { flex: 1 }, tapLayer: { ...StyleSheet.absoluteFill, zIndex: 1 } });

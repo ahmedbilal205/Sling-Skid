@@ -11,9 +11,10 @@ import {
   type CanvasRef,
   type RNCanvasContext,
   Canvas as WebGPUCanvas,
-} from "react-native-wgpu";
+} from "react-native-webgpu";
 import * as THREE from "three/webgpu";
 import { configureNativeShadows } from "./native-shadows";
+import { configureNativeTextureUploads } from "./native-textures";
 import { presentCanvasFrames } from "./present-frame";
 
 type Size = {
@@ -217,6 +218,7 @@ export function WebGpuFiberCanvas({
 
         if (!rendererRef.current) {
           configureNativeShadows(renderer, Platform.OS);
+          configureNativeTextureUploads(renderer, Platform.OS);
           await renderer.init();
           renderer.shadowMap.enabled = true;
           renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -242,6 +244,7 @@ export function WebGpuFiberCanvas({
           },
           dpr,
           gl: renderer,
+          shadows: { type: THREE.PCFShadowMap },
           size: {
             height: size.height,
             left: 0,

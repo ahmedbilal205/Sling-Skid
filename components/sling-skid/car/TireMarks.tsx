@@ -1,3 +1,6 @@
+"use no memo"; // Three objects are intentionally mutated outside React render.
+/* eslint-disable react-hooks/immutability -- Three owns mutable GPU objects updated by effects and frame callbacks. */
+
 /* eslint-disable react/no-unknown-property */
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';

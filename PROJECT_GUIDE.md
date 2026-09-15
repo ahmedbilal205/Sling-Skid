@@ -1,12 +1,12 @@
 # Sling Skid Project Guide
 
-Contributor handoff updated September 12, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
+Contributor handoff updated September 13, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
 
 ## What the game is
 
 Sling Skid is an endless one-touch arcade driver. A stylized police car travels through a seeded countryside course. Holding near a bend attaches a tether and turns the car around its anchor; releasing sends the car straight along its current heading. The road does not steer or recenter the car. A well-timed, charged release earns a slingshot burst after a safe exit. Crossing the asphalt edge with a wheel contact immediately ends the run.
 
-The app remains Expo Router + React Native + React Three Fiber + Three/WebGPU + Zustand. `react-native-wgpu` provides the native canvas. The visual world uses procedural geometry and original synthesized sound effects. The older police GLBs and grass textures remain available in the asset folders but are not loaded by the game.
+The app remains Expo Router + React Native + React Three Fiber + Three/WebGPU + Zustand. `react-native-webgpu` provides the native canvas. The scenery combines Blender-made trees and buildings with procedural props and original synthesized sound effects. The car uses an articulated derivative of the original police GLB, edited in Blender; the original assets remain preserved. Legacy grass textures are not loaded.
 
 No economy, progression, backend, daily challenge, or extra driving buttons are implemented.
 
@@ -14,7 +14,7 @@ The current direction is mobile-first portrait play, with landscape web support,
 
 ## Entry points and commands
 
-Unless a repository-root path is given, component paths below are relative to `components/sling-skid/`. Start with [README.md](README.md) for setup and controls. Dependency versions and scripts are defined in [package.json](package.json); the current stack uses Expo SDK 54, React Native 0.81, React 19, and Three 0.183.
+Unless a repository-root path is given, component paths below are relative to `components/sling-skid/`. Start with [README.md](README.md) for setup and controls. Dependency versions and scripts are defined in [package.json](package.json); the current stack uses Expo SDK 57, React Native 0.86.3, React 19.2.3, and Three 0.186.
 
 - `app/index.tsx` mounts the platform-specific `SlingSkidGame`.
 - `SlingSkidGame.web.tsx` owns the browser canvas, pointer capture, keyboard controls, and browser lifecycle events.
@@ -39,6 +39,10 @@ For subsequent JavaScript-only work with an installed development build, run `np
 
 `android/`, `ios/`, `.expo/`, and `dist/` are ignored/generated directories. Keep native configuration changes in `app.json` or config plugins so they survive regeneration. The unused `expo-three` dependency was removed; rendering uses the existing WebGPU bridge directly.
 
+Native dependencies follow Expo SDK 57’s supported set: Reanimated 4.5.1, Worklets 0.10.1, Gesture Handler 2.32, Screens 4.26, and Safe Area Context 5.7. The native bridge is now `react-native-webgpu` 0.10.0. Router imports use `expo-router/react-navigation` and `expo-router/js-tabs`; direct React Navigation dependencies were removed as required by Router 56+. React Native’s removed `absoluteFillObject` was replaced with `absoluteFill`, unspecified color schemes use the light palette, and icon mappings retain only string SF Symbol names.
+
+WebGPU 0.10 uses `AHardwareBuffer` APIs introduced in Android 8.0, so `expo-build-properties` sets `android.minSdkVersion` to 26 in app.json. Node.js 22.13+ and Java 17 are required for the Android toolchain; native iOS builds require Xcode 26.4+ and target iOS 16.4+. TypeScript remains on 6.0.3 and ESLint on 9.39.5 to satisfy the current Expo lint plugins. WebGPU globals are explicit through `@webgpu/types` and `types/webgpu.d.ts`. Rendering tests use Three 0.186’s sampler binding API and snapshot GPU descriptors during each call because Three resets them afterward. Components that mutate Three-owned GPU objects have a local compiler opt-out and a documented immutability-rule exception; the rest of the Expo lint rules stay enabled. Animated values use lazy state initialization, frame callbacks receive committed hook callbacks, and browser hydration uses `useSyncExternalStore`.
+
 ### Where to make changes
 
 | Area | Primary files |
@@ -48,7 +52,11 @@ For subsequent JavaScript-only work with an installed development build, run `np
 | Shared handling, scoring, camera constants | `store/constants.ts` |
 | Course generation and shared geometry math | `track/trackGenerator.ts`, `track/roadMath.ts`, `track/centerline.ts` |
 | Scene timing, readiness, quality, events | `scene/GameLoop.tsx`, `scene/presentationStore.ts`, `scene/quality.ts`, `scene/useGameEvents.ts` |
+| Tree library and placement | `track/Trees.tsx`, `track/treeLibrary.ts`, `track/treePlacement.ts`, `track/loadTreeAsset.ts` / `.web.ts`; repository-root `art/environment/` |
+| Building library and placement | `track/Buildings.tsx`, `track/buildingLibrary.ts`, `track/buildingPlacement.ts`, `track/loadBuildingAsset.ts` / `.web.ts`; repository-root `art/environment/BUILDINGS.md` |
+| Vehicle asset and rig | `car/loadCarAsset.ts` / `.web.ts`, `car/carRig.ts`; repository-root `art/car/` |
 | Vehicle and transient effects | `car/Car.tsx`, `car/Tether.tsx`, `car/TireMarks.tsx`, `car/SlingParticles.tsx`, `car/ExitGuide.tsx` |
+| Sling hardware and cable | `track/anchorRig.ts`, `track/loadAnchorAsset.ts` / `.web.ts`, `track/slingClearance.ts`, `car/towCable.ts`; repository-root `art/sling/README.md` |
 | Road, scenery, anchors, camera | `track/TrackMesh.tsx`, `track/Environment.tsx`, `track/AnchorNode.tsx`, `camera/FollowCamera.tsx` |
 | Touch, keyboard, lifecycle | `useGameInput.ts`, `SlingSkidGame.native.tsx`, `SlingSkidGame.web.tsx` |
 | Menus, HUD, guidance, results | `ui/` |
@@ -70,7 +78,7 @@ Read `getGameRuntimeState()` inside render callbacks. Read `getGameRenderPose()`
 
 ### Phases
 
-- `menu`: a procedural road and idling police car; Play becomes available after a rendered frame.
+- `menu`: a procedural road and idling police car; Play becomes available after a rendered frame with car, tree, and building assets ready. Asset failures show a visible loading error.
 - `playing`: driving, scoring, and input active.
 - `paused`: input cleared and simulation frozen. Explicit resume runs a 1.5-second countdown without moving the car.
 - `crashing`: scoring and input already stopped; a 0.8-second visual skid/spin plays.
@@ -138,11 +146,11 @@ The runtime adds at most one hidden segment per simulation step, keeps 16 ahead,
 
 ## Visual presentation
 
-- `TrackMesh.tsx`: continuous indexed shoulder, asphalt, and edge ribbons; vertex color variation; instanced dashes; a charged cyan release strip. The initial rendered apron extends behind the parked car.
-- `Environment.tsx`: pooled, deterministically placed trees, bushes, rocks, ground patches, fences, chevrons, and houses. Decoration stays clear of road and anchors. Broad surfaces use Lambert shading to control mobile GPU cost.
-- `Car.tsx`: procedural black-and-white police car, independent wheels/steering, suspension, body drift, lightbar, contact shadow, and short burst trail. Local +Z is forward.
-- `AnchorNode.tsx`: mechanical anchor pedestal, anticipating ring, tension response, charged color, and completion ripple.
-- `Tether.tsx`: reusable buffer ribbon with visible width, attachment extension, sag, tension vibration, and release recoil.
+- `TrackMesh.tsx` / `roadGeometry.ts`: continuous indexed shoulder, asphalt, and edge ribbons; vertex color variation; instanced dashes; a charged cyan release strip. Road bands and the release strip reuse fixed geometry/attribute buffers, updating the active draw range and bounds as the horizon moves. The initial rendered apron extends behind the parked car.
+- `Environment.tsx`: pooled, deterministically placed trees, bushes, rocks, ground patches, fences, chevrons, and houses. The six Blender tree variants render through `Trees.tsx`, and six building variants through `Buildings.tsx`; smaller props retain procedural geometry. Decoration stays clear of road and anchors. Broad surfaces use Lambert shading to control mobile GPU cost. Low keeps stable subsets of the High placements.
+- `Car.tsx`: the original textured police car, articulated in Blender, with independent wheels/steering, suspension, body drift, lightbar, contact shadow, and short burst trail. Local +Z is forward. One frame callback updates the whole rig; retries reset its pose without reloading or reallocating the model.
+- `AnchorNode.tsx` / `anchorRig.ts`: three reusable Blender-made winch stations for the active, upcoming, and last completed turns. Shared base/head geometry, bolted foundations, swiveling docking eyes, mechanical rebound, an instanced charge gauge and restrained ground brackets/ripples. Keep the slots mounted across turns and retries; keying meshes by each new segment ID accumulates shadow-render references in Three r183.
+- `Tether.tsx` / `towCable.ts`: one camera-facing ribbon with dark edges and gold/cream braid, attachment extension, sag, tension vibration and release recoil. It follows both animated sockets and carries a separate metal clasp. Width remains readable as the camera pulls back, with a world-size cap.
 - `TireMarks.tsx`: distance-spaced paired marks above the asphalt; bounded pool, fade/shrink, and run reset.
 - Particle and tire-mark instance colors are allocated before the first WebGPU material compilation, so initially empty pools render their intended colors when effects begin. Tire-mark RGB values are linear-space dark rubber tones.
 - `SlingParticles.tsx`: pooled smoke, edge dust, attachment sparks, burst particles, and crash debris. Effects never consume track randomness.
@@ -150,6 +158,44 @@ The runtime adds at most one hidden segment per simulation step, keeps 16 ahead,
 - `FollowCamera.tsx` connects R3F to the render-only `camera/CameraRig.ts`. The rig follows interpolated car translation and heading, blends car/anchor compositions through entry and exit, and uses critically damped springs for position/look offsets. Perspective fitting computes the required distance before smoothing, with a car visibility margin; do not restore stepwise post-smoothing corrections, which caused camera oscillation at screen boundaries. Retain the outgoing hook until its framing weight fades away. Menu motion and crash framing are separate; retry resets framing and spring velocities together.
 
 Pause freezes world effects. Reduced motion removes camera impulses, body exaggeration, tether vibration, and pulsing light changes while retaining readable state cues.
+
+### Sling station asset
+
+`assets/models/sling_station.glb` contains `Anchor_Base`, `Anchor_Head` and `Grapple_Clasp`: about 149 KiB / 2,068 triangles, three primitives and one vertex-color material with no textures. The editable Blender project and reproducible builder are documented in [art/sling/README.md](art/sling/README.md). Export all hardware at identity before arranging the Blender display. The docking-eye coordinate `[0, 1.63, 1.025]` is stored on the head and matched by `ANCHOR_SOCKET`; the clasp points along local +Z.
+
+`anchorRig.ts` retains three slots and one 24-instance gauge across turns, retries and quality changes. Register the library's sockets only after an uncanceled load; its idempotent teardown owns the geometry/materials and the clasp even when Tether reparents it. Keep AnchorNodes and Car before Tether in frame order so both socket world transforms are current. Play readiness includes the station and surfaces loading errors.
+
+Amber gauge segments show accumulated high-tension charge. Cyan requires full charge plus the real release-ready alignment/window, or a verified slingshot completion. Attachment/release sparks come from the physical sockets. Reduced motion disables rebound, glints, vibration and ripples, and Low removes station shadows; neither hides essential feedback. The 80-sample cable updates persistent position/color buffers (474 triangles), never simulation state.
+
+`slingClearance.ts` reserves the fan swept between car and anchor, including approach/regrab margins. Tree canopies, building footprints and small props stay outside it, preventing the rope from passing through scenery. This helper is decorative only and must not alter road generation or handling.
+
+### Original car asset and Blender workflow
+
+`assets/models/police_car.rigged.glb` is the production car on native and web: about 327 KiB, 4,418 triangles, 12 mesh objects / 15 material primitives, and one original 2048×2048 atlas. It preserves the original silhouette, police lettering, stripes, alloy wheels, mirrors, and push bar. Added details include separately emissive lightbar lenses, head/tail illumination in the original body’s lamp surfaces, a roof ID, antenna, and rear tow ring. No skinned mesh, animation mixer, external model service, or extra native dependency is needed.
+
+The editable derivative is `art/car/police-car-rigged.blend`. `art/car/police-car-original.blend` is the untouched scene backup; the original web/native GLBs and texture are also unchanged. See [art/car/README.md](art/car/README.md) for regeneration, MCP setup, and rig conventions. Rebuilding replaces the generated derivative and GLB, so save manual art edits separately first.
+
+`car/carRig.ts` binds named pivots once. `BodyPivot` retains its 0.3-unit rest height; body yaw/roll/suspension are additive visual motion. `Steer_FL/FR` rotate around Y; `Wheel_FL/FR/RL/RR` spin around X. The wheel pivots sit at X ±0.72, Z ±1.02, matching existing physics; wheel radius is about 0.278. `TetherSocket` is a body child, and `Tether.tsx` reads its world position so the rope follows the animated tow ring. The headlights and taillights are material regions within `Bodywork`, preserving the original contoured lens geometry and atlas detail; do not add overlapping lamp boxes. Keep Car before Tether in the scene's frame subscription order. None of these visual transforms may change collision or steering calculations.
+
+The native loader reads the GLB and bundled JPEG with Expo FileSystem, then passes encoded JPEG bytes directly to `react-native-webgpu` 0.10’s `createImageBitmap`. Its GLTFLoader texture plugin avoids browser Blob/object-URL construction. Web uses standard GLTFLoader embedded-image loading. The native upload adapter still omits an explicit false flip flag to preserve the established pixel orientation; the old RN-WGPU 0.4.2 optional-bool bug is fixed in the current bridge. The embedded and native JPEG bytes are checked for equality in tests. Reload the native app fully after changing the bridge or texture path. The car owns its loaded resources for the entire mounted scene; teardown disposes unique geometries/materials/textures and closes decoded images where supported. Do not key the car by run ID or quality.
+
+For the native JPEG, create a separate `Asset` from the resolved name/type/hash/URI before calling `downloadAsync()`. On Android release, `Asset.fromModule()` marks drawable resource names as already downloaded for React Native Image, so calling `downloadAsync()` on that shared instance does not extract a file. Passing the bare resource name to FileSystem fails with `URI is not absolute`. The separate instance invokes Expo's native resource-to-cache extraction and retains hash-based cache reuse without changing shared image metadata. Debug uses Metro URLs and does not exercise this Android packaging path. The regression test runs the installed Expo Asset implementation with native I/O doubles for Android release/debug and bundled iOS assets.
+
+### Blender tree library
+
+`assets/models/countryside_trees.glb` contains six original tree variants: meadow oak, silver birch, Lombardy poplar, Scots pine, young oak, and orchard tree. Branching trunks, root flares, irregular crowns, bark colors, and occasional fruit replace the former single-crown trees. The library is approximately 305 KiB with 3,216 triangles total, six meshes / six material primitives, vertex colors, and no textures or alpha foliage. See [art/environment/README.md](art/environment/README.md) for editable sources, the build script, and export conventions.
+
+`track/treePlacement.ts` has a separate seeded decorative stream, regional species preferences, per-tree size/rotation/tint/wind phase, and conservative canopy clearance from roads, anchors, and houses. All random properties are chosen before candidate rejection. Tall trees get extra setback for the camera sightline. Retained trees preserve their transforms when quality changes; decorative seeds never affect the course or physics.
+
+`track/treeLibrary.ts` binds six persistent instanced meshes, each with 96 slots and stable matrix/color/phase buffers. One shared Lambert node material applies a small height-weighted GPU sway; trunks stay grounded. Pause freezes time, reduced motion disables sway, and Low also disables sway and tree shadows. `Trees.tsx` loads once per mounted scene, updates instance buffers only when placements/quality change, and disposes every owned resource once on teardown. Do not remount pools on retry, quality changes, or segment transitions. Both loaders parse the same GLB; native uses Expo FileSystem with no image decoding. Play waits for tree readiness, and asset failures produce a visible error.
+
+### Blender building library
+
+`assets/models/countryside_buildings.glb` supplies a cottage, farmhouse, red barn with silo, village shop, stone workshop, and windmill. They have distinct rooflines and painted doors/windows, with porches, shutters, striped awnings, trim, planters, and farm details. The windmill has a separate sail mesh. The whole set is about 362 KiB / 4,760 triangles, seven material primitives and one vertex-color material, with no textures or transparent glass. Editable source and rebuild instructions are in [art/environment/BUILDINGS.md](art/environment/BUILDINGS.md).
+
+`track/buildingPlacement.ts` chooses roadside plots from a separate decorative seed stream, favors different building types by region, and points fronts toward the road. The opening includes a cottage; windmills appear occasionally. Every placement is checked against road/anchor clearance and neighboring building footprints, including roof/silo/sail overhangs and extra setback for tall silhouettes. Trees use each building's radius rather than a fixed house distance; bushes and rocks also avoid the footprint. Low retains a stable subset without moving its buildings or surrounding vegetation.
+
+`track/buildingLibrary.ts` owns seven persistent instanced pools, with 24 slots each, shared Lambert shading, and preallocated color/matrix buffers. All windmill sails share one pool; cached base transforms and scratch matrices rotate them about the glTF hub `[0, 5.25, 1.97]`. Body geometry never moves with the sails. Pause, Low and reduced motion retain the current sail pose. Retries reuse the loaded asset and buffers. Preserve centered sail geometry and full-rotation culling bounds, and do not key building pools by segment/run/quality. Both platform loaders use the same GLB, and menu readiness includes buildings.
 
 ## Audio and UI
 
@@ -159,11 +205,13 @@ The WAV files under `assets/audio/` are generated by `scripts/generate-audio.py`
 
 The HUD shows score, distance, chain, a compact animated speedometer, and pause. Upcoming-turn cues identify light/sweeping/sharp, left/right, and distance. Driving cues teach holding around an anchor, aiming down the exit, and releasing to travel straight; prompts only mention the dashed line when the exit guide is enabled. A held tether after a completed turn prompts release. Results show score, distance, Perfect turns, slingshots, and a crash explanation matched to the unassisted controls. Settings are session-only: sound, haptics, reduced motion, exit guide, and graphics quality. Exit guide starts off and retains the player's choice across retries within the session. It only controls the preview line; turn prompts, the release window, and reward rules remain independent.
 
+The root layout uses `hooks/use-keep-screen-awake.native.ts` with [Expo KeepAwake for SDK 57](https://docs.expo.dev/versions/v57.0.0/sdk/keep-awake/). The native app prevents idle screen sleep while visible, including menu, play, pause, and results. It does not change the device timeout setting, block the power button, or keep other apps awake. The web hook is a no-op. `expo-keep-awake` remains an explicit dependency and is aligned with SDK 57.
+
 ## Performance and platform compatibility
 
 Native DPR is capped at 1.5, dropping to 1 in Low. High enables a small directional shadow map; Low removes shadows, reduces scenery density, and halves particle/mark budgets. Auto degrades after three consecutive two-second samples below 45 FPS, including menu rendering. Physics, scores, geometry boundaries, and track seeds are identical across quality tiers.
 
-Development builds log one frame sample per run after warmup. This is diagnostic data, not a claim that all devices reach 60 FPS. Measure release builds on target hardware when setting shipping budgets.
+Development builds log an initial frame sample after warmup, then every 30 rendered seconds during play. Samples include run ID, simulated time, turns, retained segments, geometries, and textures so long-run growth is visible. Geometry/texture counts are resource counts, not RAM byte measurements. This is diagnostic data, not a claim that all devices reach 60 FPS. Measure release builds on target hardware when setting shipping budgets.
 
 The initial physical test phone was a Samsung Galaxy A51 (`SM-A515F`), an older midrange device running an Expo development build. Improve avoidable work where practical—allocations, geometry rebuilds, draw calls, shadows, and resolution—but do not let deep optimization on this development configuration stall gameplay work. Release builds may perform differently; sustained 60 FPS has not been established on this phone.
 
@@ -171,11 +219,43 @@ Auto quality currently degrades for the session and does not automatically recov
 
 `components/webgpu/present-frame.ts` guards native presentation: shadow/offscreen renders can recurse into `renderer.render()`, but only the completed outer canvas frame may call `context.present()`. Presenting a shadow pass can otherwise produce an unconfigured-surface error.
 
-`components/webgpu/native-shadows.ts` configures Android shadow compatibility before the first render. Three's [Adreno shadow workaround](https://github.com/mrdoob/three.js/pull/32548) detects Android through `navigator.userAgent`, but `react-native-wgpu` supplies `react-native`. The bridge disables hardware depth comparison at the backend so shaders, samplers, and bindings all select Three's manual comparison path. High retains its directional shadows; web and iOS are unaffected. Do not fix this by spoofing the global user agent or changing only `renderer.hasCompatibility()`.
+`components/webgpu/native-shadows.ts` configures Android shadow compatibility before the first render. Three's [Adreno shadow workaround](https://github.com/mrdoob/three.js/pull/32548) detects Android through `navigator.userAgent`, but the native WebGPU bridge supplies `react-native`. The bridge disables hardware depth comparison at the backend so shaders, samplers, and bindings all select Three's manual comparison path. High retains its directional shadows; web and iOS are unaffected. Do not fix this by spoofing the global user agent or changing only `renderer.hasCompatibility()`.
 
 On the attached Galaxy S23+ (`SM-S916U`), enabling that fallback also exposed a [Three compatibility-mode shader error](https://github.com/mrdoob/three.js/issues/33980): a depth load returning scalar `f32` received a vector `.x` suffix. The same helper corrects only comparison depth loads with that suffix, preserving ordinary depth/color loads and the backend's other capabilities. These adaptations use app-owned instance wrappers, not changes inside `node_modules`. Recheck them when upgrading Three or native WebGPU. Development startup logs report the selected shadow comparison path; fully reload the app after renderer initialization changes, since Fast Refresh can retain existing renderer resources.
 
 `scene/registerThree.ts` registers all procedural JSX classes for native R3F. Keep the existing Metro mapping from Three to `three/webgpu` and the native R3F CommonJS resolution. WebGPU availability remains a platform requirement; no separate fallback renderer was added.
+
+### Android release startup correction — September 13, 2026
+
+Reproduced the reported first-launch error on the attached Galaxy A51 (`SM_A515F`, Android 13) with the existing release APK: `Car asset failed`, caused by FileSystem rejecting the JPEG's bare drawable name with `URI is not absolute`. The screen's shared heading was “The road couldn’t load”; its smaller message identified the car. The native atlas extraction change described above fixes that release-specific path.
+
+All 41 tests, TypeScript, lint, diff checks, the arm64 Android release APK build, and the iOS production export passed. Installed the patched release APK on the A51 and verified the textured car/road/menu, starting a run through normal off-road results, and a second cold process launch using the cached asset. Both patched processes had no captured ReactNativeJS, AndroidRuntime, Dawn, or WebGPU errors. The patched release remains installed on the phone. This is startup and short gameplay verification, not a sustained performance benchmark or an iOS device check.
+
+### Long-run memory investigation — September 13, 2026
+
+The reported repeated crashes happened after very long runs on the Galaxy A51; the user has not experienced this issue on the attached S23+. No A51 crash trace was available during this investigation, so its exact termination cause is still unconfirmed.
+
+The simulation already prunes segments and caps events at 32. Particles, tire marks, and audio players are bounded. A new 30-minute simulation test verifies bounded track/event storage and reset across retries.
+
+Two rendering problems were found:
+
+- Anchor meshes were recreated per turn. R3F schedules geometry/material disposal at idle priority, which can fall behind during sustained rendering. Three r183 also keeps shadow-pass render objects attached to the shared shadow material after the visible material is disposed ([upstream retention issue](https://github.com/mrdoob/three.js/issues/32409)). Three persistent anchor slots now avoid this recurring allocation/retention path.
+- Road bands and release cues replaced their geometry as the visible track advanced. In the installed Three version, `Geometries.initGeometry()`'s disposal listener reads attributes from the mutable render object. A local reproduction that swaps the geometry before disposing the old one leaves three old vertex buffers undeleted and deletes three new ones. Stable road geometry and attributes avoid that ordering hazard, as well as repeated GPU allocation. A 2,000-update regression probe exercises Three's real geometry manager with a tracking attribute backend and verifies constant allocations and complete teardown.
+
+An accelerated, rendered seed-42 probe on the S23+ development build, with High quality and sound/haptics disabled, reproduced resource growth without crashing: over 48 turns, geometry count rose from 76 to 466 and the shared shadow material's disposal-listener count reached 120. The map stayed at 16–21 segments and textures at five. This shows rendering resource growth under sustained load; it does not establish an A51 out-of-memory termination, and accelerated probes are not frame-rate benchmarks.
+
+After a full app restart with the fix, the same probe completed 69 turns / 180 simulated seconds before the test controller went off-road (a normal in-game collision, not an app crash). From the 30-second sample onward, geometries stayed at 76, shadow-material disposal listeners at 15, textures at five, and cached pipelines at 29. Native screenshot inspection showed the updated road rendering correctly. All 23 tests, TypeScript, lint, and web/Android/iOS production exports passed. These checks validate the bounded-resource changes; they do not replace an A51 long-run playtest.
+
+For A51 validation, fully restart the app, play a long run, and compare the recurring frame samples with Android process memory. Capture the exit reason immediately after a failure:
+
+```sh
+adb shell dumpsys meminfo com.anonymous.sling_skid
+adb shell dumpsys activity exit-info com.anonymous.sling_skid
+adb logcat -d -b crash
+adb logcat -s ReactNativeJS
+```
+
+Check whether memory plateaus after warmup. Distinguish a low-memory kill / allocation failure from a native GPU-driver fault or JavaScript exception using that device's records. The older September 12 Adreno/Vulkan null-pointer crash found in S23+ history is separate evidence and is not a diagnosis of the A51 report. Release-build testing on the A51 remains necessary.
 
 ## Verification
 
@@ -193,13 +273,57 @@ On the attached Galaxy S23+ (`SM-S916U`), enabling that fallback also exposed a 
 - Bounded pruning with valid active anchors and no duplicate turn scores.
 - Centerline offsets and one native presentation per completed canvas frame.
 - Android shadow capability selection, the real Three sampler builder and depth-load shader snippets, repeated setup, and preservation of other platforms/capabilities.
+- Shipped GLB hierarchy, wheel footprint/roundness, textured livery and triangle budget, integrated head/tail lens surfaces, body/socket motion isolated from wheel contacts, shared GPU resource disposal, native/web atlas equality, and correct native pixel-row orientation for both false and true flip requests.
+- Six real Blender tree meshes, identity export roots, vertex colors, ground/canopy bounds, triangle budgets, 100-seed placement clearance/variety, stable Low subsets, and 300 streaming/quality/reset updates without replacing GPU buffers, followed by idempotent teardown.
+- Six real Blender building bodies and separate sails, vertex colors, identity export roots, outward wall normals, footprint/height/triangle budgets, 100-seed road/anchor/neighbor/tree clearance, 300 instance-buffer updates, correct sail hub/full-rotation bounds/frozen pose, and idempotent resource teardown.
+- Real Blender sling hardware, vertex-color/triangle budgets and docking-eye metadata; stable slot/socket identity across turns, pause, Low and retry; read-only simulation access and idempotent teardown including canceled loads; cable endpoints, finite camera-facing width and persistent buffers across 1,000 poses; and a clear sling sweep across 100 seeded courses.
 - Camera position/orientation continuity and car visibility across seeded turns at 30/60/120 render FPS in portrait and landscape, fixed-target convergence, pause, crash hold, and retry reset.
 
 Also run TypeScript, lint, web and native exports, and a development build after native dependency changes. Device validation should cover portrait touch, landscape web, reduced motion, pause/background/foreground, rapid retry, sound toggles, and sustained frame pacing. Human learnability and release-build performance require real playtesting.
 
-### Last completed verification
+### Expo SDK 57 upgrade verification — September 13, 2026
 
-These are results from the September 12, 2026 implementation pass, not a guarantee for subsequent edits.
+Upgraded to Expo 57.0.22, React Native 0.86.3, React 19.2.3, and the SDK's supported native dependency set. Other direct dependencies use their latest compatible stable releases. The lockfile was regenerated with a normal npm install; no forced peer-dependency resolution or node_modules patches are required. Both generated native projects were recreated for the new SDK.
+
+All 40 tests, TypeScript, lint, diff checks, Expo's dependency-version check, the complete npm dependency tree, and web/Android/iOS production exports passed. Expo Doctor passed 20 of 21 checks; the remaining check reports missing local CocoaPods. Xcode is also unavailable on this machine, so an iOS native build and device check remain unverified.
+
+The Android arm64 debug build succeeded and was installed over the existing app on the connected Galaxy A51 (Android 13). The menu, textured car, road and scenery rendered, and the checked process logs contained no JavaScript exceptions, asset-loading failures or shader-validation failures. Auto selected Low quality; samples reported about 15 FPS in the menu and 17 FPS during driving. These development-build samples are not sustained release-performance measurements. Android's GPU-format capability probes logged unsupported small-buffer allocations while rendering continued.
+
+Chrome checks covered loading, start, pause, resume countdown, results and retry. Three's removed soft-shadow setting was replaced with PCF shadows on both platforms. One immediate start/pause sequence produced an Expo Audio browser `AbortError` from an interrupted `HTMLMediaElement.play()` promise; the previous SDK's implementation also leaves that promise unhandled. The existing React Native Web `pointerEvents` deprecation warning remains. These audio/deprecation issues are recorded separately from the successful upgrade/build checks.
+
+### Sling station verification — September 13, 2026
+
+All 40 tests, TypeScript, lint, diff checks and web/Android/iOS production exports passed. The station was built and rebuilt through Blender MCP and inspected in Blender. Portrait browser previews on seeds 42 and 7 covered attached cable visibility, both turn directions and the charged cyan release cue; landscape framing also retained the car and station. The temporary seeded input/preview probe was removed before final checks and exports. Normal loading, start, pause, High/Low, reduced motion, resume and retry were checked separately. No browser errors were captured; the existing React Native Web `pointerEvents` deprecation warning remains.
+
+The S23+ development app was fully restarted with the final asset. Its menu sample reported 59 FPS, 45 geometries and six textures, with Auto retaining shadows. The new process's checked logs contained no JavaScript, asset-loading or shader-validation errors. This is a native loading/rendering smoke check; sustained driving, human assessment of latch/recoil feel, and A51/iOS device checks remain separate.
+
+### Building library verification — September 13, 2026
+
+All 35 tests, TypeScript, lint, diff checks, and web/Android/iOS production exports passed. Blender inspection covered all six labeled buildings and the separate windmill sails. The real GLB tests verify outward-facing gable walls and the full sail envelope. Browser checks covered loading, portrait road visibility, start/results/retry, pause/resume, High/Low changes, and reduced motion; no browser errors were captured.
+
+The S23+ development app was fully restarted with the building asset. Its menu sample reported 59 FPS, 50 geometries and six textures, with Auto retaining shadows. No JavaScript or shader-validation errors were found in the new process's checked logs. The earlier Fast Refresh process is excluded from this clean-start result. This is a loading/rendering smoke check, not sustained driving performance certification or an A51/iOS device playtest.
+
+### Tree library and screen-awake verification — September 13, 2026
+
+All 31 tests, TypeScript, lint, diff checks, and web/Android/iOS production exports passed. The six labeled models were inspected in their saved Blender project. Web checks covered desktop and 390×844 portrait, tree visibility beside the road, start/results/retry, pause, High/Low changes, and reduced motion. No browser errors were captured; the existing React Native Web `pointerEvents` deprecation warning remains.
+
+The S23+ development app was fully restarted with the new trees and foreground keep-awake hook. Its menu sample reported 60 FPS with Auto still using shadows, 49 geometries, and six textures. The current process had no captured JavaScript or shader-validation errors. Android reported `FLAG_KEEP_SCREEN_ON` on the visible game window and kept the screen awake beyond the unchanged 30-second system timeout. This is a native loading/rendering and idle-sleep smoke check; it is not a sustained driving benchmark or an A51/iOS device check.
+
+### Texture and lamp correction — September 13, 2026
+
+The Android mapping report was traced to the installed native bridge's optional `flipY` handling, not different atlas bytes. A regression test exercises Three's real image-upload utility against the bridge's presence-check behavior and verifies correct row order after the adapter, explicit true flipping, repeated setup, and unchanged web dispatch. The exported GLB and separate native JPEG are byte-identical.
+
+The added front/rear light boxes were removed in Blender. The original contoured lamp surfaces now use the atlas for both base color and restrained emission (38 headlamp faces and 42 taillamp faces), preserving corner lenses and surrounding trim. The rig now has 4,418 triangles / 15 material primitives. Front/rear Blender inspection and the web game preview passed. All 28 tests, TypeScript, lint, diff checks, and all three platform exports passed. The attached S23+ was dozing during the final check, so live GPU readback and on-device visual confirmation remain pending; temporary probe code was removed from the shipped source. A full app restart is required for the upload adapter. The user subsequently accepted the car appearance before the tree work; the dedicated native GPU readback was not completed.
+
+### Car asset verification — September 13, 2026
+
+All 26 tests, TypeScript, lint, `git diff --check`, and web/Android/iOS production exports passed after restoring and articulating the original car. Blender material previews were inspected from front and rear; a temporary steering/spin/body pose was checked and then restored before saving the editable file. Browser checks covered desktop and 390×844 portrait loading, start, normal off-road results, retry, and pause. No browser errors were captured.
+
+The attached S23+ development app was fully restarted with the final asset. The menu frame sample reported 60 FPS, 48 geometries, and six textures with Auto not degraded (shadows active); no car-load, JavaScript, or GPU validation errors were found in the checked logs. This is a menu smoke test, not a sustained driving benchmark. Native visual/playtesting feedback and an iOS device check remain separate from these automated/export checks.
+
+### Earlier core verification
+
+These are results from the September 12, 2026 implementation pass; later car and memory checks are recorded separately above.
 
 | Check | Result and limits |
 | --- | --- |

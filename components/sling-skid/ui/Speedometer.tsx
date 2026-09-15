@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Animated, StyleSheet, Text, View } from 'react-native';
 import { UI } from './styles';
 const ticks = Array.from({ length: 11 }, (_, i) => i);
 export default function Speedometer({ speed }: { speed: number }) {
   const value = Math.round(speed * 3.6);
-  const needle = useRef(new Animated.Value(-90)).current;
+  const [needle] = useState(() => new Animated.Value(-90));
   useEffect(() => {
     const animation = Animated.timing(needle, { toValue: -90 + Math.min(1, value / 125) * 180, duration: 110, useNativeDriver: Platform.OS !== 'web' });
     animation.start(); return () => animation.stop();

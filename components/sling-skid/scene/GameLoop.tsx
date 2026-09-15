@@ -20,13 +20,15 @@ export default function GameLoop() {
       const state = getGameRuntimeState();
       if (d.runId !== state.runId) { d.runId = state.runId; d.elapsed = 0; d.frames = 0; d.logged = false; d.warmup = 3; }
       if (d.warmup > 0) d.warmup -= Math.min(delta, 1);
-      else if (!d.logged && state.phase !== 'paused') {
+      else if (state.phase !== 'paused' && (!d.logged || state.phase === 'playing')) {
         d.elapsed += delta; d.frames++;
-        if (d.elapsed >= 12) {
+        if (d.elapsed >= (d.logged ? 30 : 12)) {
           d.logged = true;
-          const renderer = gl as unknown as { info: { render: { drawCalls: number; triangles: number }; memory: { geometries: number } } };
-          console.info('[Sling Skid] Frame sample', JSON.stringify({ phase: state.phase, fps: Math.round(d.frames / d.elapsed),
-            geometries: renderer.info.memory.geometries, quality: state.settings.quality, autoLow: usePerformanceStore.getState().degraded }));
+          console.info('[Sling Skid] Frame sample', JSON.stringify({ phase: state.phase, runId: state.runId,
+            seconds: Math.round(state.elapsed), turns: state.turnsCompleted, segments: state.segments.length,
+            fps: Math.round(d.frames / d.elapsed), geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
+            quality: state.settings.quality, autoLow: usePerformanceStore.getState().degraded }));
+          d.elapsed = 0; d.frames = 0;
         }
       }
     }

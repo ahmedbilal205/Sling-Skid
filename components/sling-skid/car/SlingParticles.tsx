@@ -1,3 +1,6 @@
+"use no memo"; // Three objects are intentionally mutated outside React render.
+/* eslint-disable react-hooks/immutability -- Three owns mutable GPU objects updated by effects and frame callbacks. */
+
 /* eslint-disable react/no-unknown-property */
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -7,6 +10,8 @@ import { seededRandom } from '../store/random';
 import { PALETTE, ROAD_Y } from '../store/constants';
 import { useGameEvents } from '../scene/useGameEvents';
 import { useLowQuality } from '../scene/quality';
+import { ANCHOR_SOCKET, getStationSocket } from '../track/anchorRig';
+import { carTether } from './carRig';
 
 const COUNT = 160;
 export default function SlingParticles() {
@@ -19,6 +24,7 @@ export default function SlingParticles() {
   const distance = useRef(0);
   const random = useRef(seededRandom(817));
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const socketPosition = useMemo(() => new THREE.Vector3(), []);
   useLayoutEffect(() => {
     if (mesh.current) { mesh.current.setColorAt(0, pool[0].color); mesh.current.count = 0; }
   }, [pool]);
@@ -29,12 +35,12 @@ export default function SlingParticles() {
     random.current = seededRandom(s.seed ^ 0xabc827);
     for (const p of pool) p.life = 0;
   }
-  function emit(x: number, z: number, count: number, color: string, smoke = false) {
+  function emit(x: number, z: number, count: number, color: string, smoke = false, y = ROAD_Y + 0.22) {
     const s = getGameRuntimeState();
     for (let i = 0; i < count; i++) {
       const p = pool[cursor.current++ % (low ? COUNT / 2 : COUNT)];
       const r = random.current;
-      p.x = x + (r() - 0.5) * 0.5; p.y = ROAD_Y + 0.22; p.z = z + (r() - 0.5) * 0.5;
+      p.x = x + (r() - 0.5) * 0.5; p.y = y; p.z = z + (r() - 0.5) * 0.5;
       p.vx = (r() - 0.5) * (smoke ? 1.4 : 6) - Math.cos(s.heading) * (smoke ? 0.6 : 1.2);
       p.vz = (r() - 0.5) * (smoke ? 1.4 : 6) - Math.sin(s.heading) * (smoke ? 0.6 : 1.2);
       p.vy = smoke ? 0.4 + r() : 1.5 + r() * 3;
@@ -49,12 +55,20 @@ export default function SlingParticles() {
     const s = getGameRuntimeState();
     if (s.phase === 'paused') return;
     const n = low || s.settings.reducedMotion ? 0.5 : 1;
-    if (event.type === 'attach') {
-      emit(event.x, event.z, Math.ceil(8 * n), PALETTE.orange);
-      const arc = s.segments[s.activeArcIndex];
-      if (arc?.type === 'arc') emit(arc.center.x, arc.center.z, Math.ceil(5 * n), PALETTE.cream);
+    if (event.type === 'attach' || event.type === 'release') {
+      socketPosition.set(event.x, ROAD_Y + 0.976, event.z);
+      carTether.socket?.getWorldPosition(socketPosition);
+      emit(socketPosition.x, socketPosition.z, Math.ceil((event.type === 'attach' ? 8 : 4) * n),
+        event.type === 'attach' ? PALETTE.orange : PALETTE.cream, false, socketPosition.y);
     }
-    if (event.type === 'release') emit(event.x, event.z, Math.ceil(4 * n), PALETTE.cyan);
+    if (event.type === 'attach') {
+      const arc = s.segments[s.activeArcIndex];
+      if (arc?.type === 'arc') {
+        socketPosition.set(arc.center.x, ANCHOR_SOCKET[1], arc.center.z);
+        getStationSocket(arc.id)?.getWorldPosition(socketPosition);
+        emit(socketPosition.x, socketPosition.z, Math.ceil(5 * n), PALETTE.cream, false, socketPosition.y);
+      }
+    }
     if (event.type === 'burst') emit(event.x, event.z, Math.ceil(16 * n), PALETTE.cyan);
     if (event.type === 'start') emit(event.x - 1, event.z, Math.ceil(8 * n), '#cfc59a', true);
     if (event.type === 'crash') {

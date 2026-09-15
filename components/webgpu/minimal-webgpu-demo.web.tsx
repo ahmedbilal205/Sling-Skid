@@ -1,7 +1,8 @@
 import { Canvas } from '@react-three/fiber';
-import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import * as THREE from 'three/webgpu';
+import { useIsClient } from '@/hooks/use-is-client';
 
 import {
   WebGpuPerformanceMonitor,
@@ -52,13 +53,9 @@ function ErrorFallback({ message }: { message: string }) {
 }
 
 export default function MinimalWebGpuDemo() {
-  const [isClient, setIsClient] = useState(false);
+  const isClient = useIsClient();
   const [isReady, setIsReady] = useState(false);
   const [performance, setPerformance] = useState<WebGpuPerformanceSample | null>(null);
-
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
 
   return (
     <View style={styles.screen}>
