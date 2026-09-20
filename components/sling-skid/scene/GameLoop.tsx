@@ -2,7 +2,11 @@ import { addAfterEffect, useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { usePresentationStore } from './presentationStore';
 import { getGameRuntimeState, stepGameRuntime } from '../store/gameStore';
+import { getAudioDiagnostics } from '../audio/gameAudio';
 import { usePerformanceStore } from './quality';
+// Conditional loading keeps the replay driver out of production bundles.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const driveAudioReplay = __DEV__ ? (require('../audio/devAudioDriver') as typeof import('../audio/devAudioDriver')).driveAudioReplay : null;
 export default function GameLoop() {
   useEffect(() => {
     let ready = false;
@@ -14,6 +18,7 @@ export default function GameLoop() {
   const diagnostic = useRef({ elapsed: 0, frames: 0, logged: false, runId: -1, warmup: 3 });
   const sample = useRef({ elapsed: 0, frames: 0, slowWindows: 0 });
   useFrame(({ gl }, delta) => {
+    driveAudioReplay?.();
     stepGameRuntime(delta);
     if (__DEV__) {
       const d = diagnostic.current;
@@ -27,7 +32,7 @@ export default function GameLoop() {
           console.info('[Sling Skid] Frame sample', JSON.stringify({ phase: state.phase, runId: state.runId,
             seconds: Math.round(state.elapsed), turns: state.turnsCompleted, segments: state.segments.length,
             fps: Math.round(d.frames / d.elapsed), geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
-            quality: state.settings.quality, autoLow: usePerformanceStore.getState().degraded }));
+            audio: getAudioDiagnostics(), quality: state.settings.quality, autoLow: usePerformanceStore.getState().degraded }));
           d.elapsed = 0; d.frames = 0;
         }
       }

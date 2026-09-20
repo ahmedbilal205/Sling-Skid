@@ -27,7 +27,7 @@ Use `npx expo install <package>` for Expo-managed native dependencies and `npx e
 - **Keyboard:** hold Space to turn, release Space to launch; Escape pauses/resumes.
 - **Slingshot:** build tension, aim down the exit, then release in the final part of the bend. Cyan signals exit alignment. A clean exit earns a brief speed burst and bonus points.
 - **Exit guide:** the dashed release-direction preview is off by default. Enable **Exit guide** in the pause settings for optional aiming help.
-- **Pause:** sound, haptics, reduced motion, exit guide, and Auto/High/Low graphics. Backgrounding pauses the run; resuming uses a countdown.
+- **Pause:** sound, separate Effects/Music levels, haptics, reduced motion, exit guide, and Auto/High/Low graphics. Sound settings and credits are also available from the start screen. Backgrounding pauses the run; resuming uses a countdown.
 - **Results:** start another random run or replay the same road.
 
 There are no accounts, purchases, progression systems, or online services. Settings last for the current app session.
@@ -46,11 +46,11 @@ npx expo export --platform web
 npx expo export --platform android --output-dir .expo/android-export
 ```
 
-The 40 tests exercise seeded generation and unassisted handling across 100 seeds, deterministic simulation at different render rates, turn variety/scoring, slingshots, strict collisions, pause/resume, retries, pruning, centerline sampling, camera continuity, and native rendering compatibility. Long-run checks cover a 30-minute simulation and 2,000 road-buffer updates with complete resource teardown. A test-only driver checks that deliberate timing can sustain varied courses through maximum pace. Asset tests verify the articulated car’s footprint, pivots, tether attachment, integrated lamps, native texture orientation, and resource cleanup.
+The regression tests exercise seeded generation and unassisted handling across 100 seeds, deterministic simulation at different render rates, turn variety/scoring, slingshots, strict collisions, pause/resume, retries, pruning, centerline sampling, camera continuity, and native rendering compatibility. Long-run checks cover a 30-minute simulation and 2,000 road-buffer updates with complete resource teardown. A test-only driver checks that deliberate timing can sustain varied courses through maximum pace. Asset tests verify the articulated car’s footprint, pivots, tether attachment, integrated lamps, native texture orientation, and resource cleanup.
 
 Building tests cover model bounds, wall normals, 100-seed placement and tree clearance, reusable buffers, windmill pivots, frozen motion, and the full sail rotation envelope. Tree tests cover all six Blender meshes, vertex colors, ground origins, triangle budgets, placement clearance across 100 seeds, and 300 updates to persistent instance buffers with complete teardown.
 
-The bundled sound effects are original synthesized WAV files. Recreate them with `npm run audio:generate`; no recordings or external assets are required.
+The audio bank uses downloaded recordings from NOX SOUND, Kenney, Tom Haigh/qubodup, Mike Koenig/qubodup and bart, with Breath by Holizna as music. Skids build and settle with each turn; music makes room for them and grows from 110 to 124 BPM as driving pace increases, preserving musical pitch. Charge, release alignment and earned slingshots have distinct feedback. Crashes settle into the continuing soundtrack. See [audio provenance and rebuild instructions](art/audio/README.md) and [credits](art/audio/CREDITS.md). Rebuild with `npm run audio:build` after installing the documented Python dependencies. Development builds include a 48-second full-mix comparison, individual cue audition, BPM/group diagnostics and fixed-seed input replay; production controls omit both.
 
 The car is an articulated version of the original police model. Its editable Blender source, untouched backup, and rebuild instructions are in [art/car/](art/car/README.md).
 

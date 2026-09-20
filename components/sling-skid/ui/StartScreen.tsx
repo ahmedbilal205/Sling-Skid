@@ -4,6 +4,7 @@ import { useGameStore } from '../store/gameStore';
 import { usePresentationStore } from '../scene/presentationStore';
 import { unlockGameAudio } from '../audio/gameAudio';
 import GameButton from './GameButton';
+import AudioSettings from './AudioSettings';
 import { UI, uiStyles } from './styles';
 export default function StartScreen() {
   const phase = useGameStore(s => s.phase);
@@ -26,6 +27,7 @@ export default function StartScreen() {
         <View><Text style={styles.step}>02 / RELEASE</Text><Text style={styles.instruction}>Launch straight ahead</Text></View>
       </View>
       <GameButton label={ready ? 'Let’s roll' : 'Warming up…'} disabled={!ready} onPress={() => { unlockGameAudio(); start(); }} />
+      <View style={{ marginTop: 10 }}><AudioSettings /></View>
       <Text style={styles.footer}>ONE TOUCH. ONE MORE TURN.</Text>
     </View>
   </View>;

@@ -1,97 +1,91 @@
-import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
-import { Platform } from 'react-native';
 import { getGameRuntimeState } from '../store/gameStore';
-const sources = {
-  engine: require('../../../assets/audio/engine.wav'),
-  tires: require('../../../assets/audio/tires.wav'),
-  attach: require('../../../assets/audio/attach.wav'),
-  release: require('../../../assets/audio/release.wav'),
-  turn: require('../../../assets/audio/turn.wav'),
-  burst: require('../../../assets/audio/burst.wav'),
-  crash: require('../../../assets/audio/crash.wav'),
-  start: require('../../../assets/audio/start.wav'),
-};
-type Sound = keyof typeof sources;
-let bank: Record<Sound, AudioPlayer[]> | null = null;
-let unlocked = false;
-let ownerCount = 0;
-let generation = 0;
-const cursors: Partial<Record<Sound, number>> = {};
+import type { GameEvent } from '../store/types';
+import { createAudioBackend } from './audioBackend';
+import { AudioController } from './AudioController';
+import type { CueId } from './audioTypes';
+import type { AudioComparison } from './audioComparison';
+let controller: AudioController | null = null;
+let owners = 0;
+let foreground = true;
+let comparison: { driver: AudioComparison; audio: AudioController; ready: boolean; paused: boolean;
+  eventId: number; hostRunId: number; hostPhase: string } | null = null;
 export function prepareGameAudio() {
-  ownerCount++;
-  if (!bank) {
-    const players = {} as Record<Sound, AudioPlayer[]>;
-    try {
-      for (const key of Object.keys(sources) as Sound[]) {
-        const loop = key === 'engine' || key === 'tires';
-        players[key] = [];
-        for (let i = 0; i < (loop ? 1 : 2); i++) {
-          const player = createAudioPlayer(sources[key], { updateInterval: 1000, downloadFirst: Platform.OS !== 'web' });
-          players[key].push(player);
-          player.loop = loop; player.volume = 0; player.shouldCorrectPitch = false;
-        }
-      }
-      bank = players;
-    } catch (error) {
-      for (const group of Object.values(players)) for (const player of group) player.release();
-      console.warn('[Sling Skid] Audio unavailable; continuing without sound.', error);
-    }
-    void setAudioModeAsync({ playsInSilentMode: false, shouldPlayInBackground: false, allowsRecording: false,
-      shouldRouteThroughEarpiece: false, interruptionMode: 'mixWithOthers' }).catch(() => {});
+  owners++;
+  if (!controller) {
+    controller = new AudioController(createAudioBackend());
+    controller.setForeground(foreground);
+    controller.update(getGameRuntimeState());
+    void controller.prepare().catch(error => console.warn('[Sling Skid] Audio unavailable.', error));
   }
+  let released = false;
   return () => {
-    ownerCount--;
-    if (ownerCount > 0) return;
-    generation++;
-    for (const players of Object.values(bank ?? {})) for (const player of players) { player.pause(); player.release(); }
-    bank = null; unlocked = false;
+    if (released) return; released = true;
+    if (--owners > 0) return;
+    stopAudioComparison(); controller?.dispose(); controller = null;
   };
 }
-/** Invalidate pending seeks as well as stopping sounds from the previous run. */
-export function resetGameAudio() {
-  generation++;
-  for (const players of Object.values(bank ?? {})) for (const player of players) {
-    if (player.playing) player.pause();
+export function unlockGameAudio() { (comparison?.audio ?? controller)?.unlock(); }
+export function resetGameAudio() { stopAudioComparison(); controller?.reset(); }
+export function syncGameAudio(delta = 0) {
+  const state = getGameRuntimeState(), session = comparison;
+  if (!session) { controller?.update(state, delta); return; }
+  if (!foreground || !state.settings.sound || state.runId !== session.hostRunId || state.phase !== session.hostPhase) {
+    stopAudioComparison(); controller?.update(state, delta); return;
   }
-  for (const key of Object.keys(cursors) as Sound[]) delete cursors[key];
+  if (!session.ready || !session.audio.diagnostics().unlocked) return;
+  if (session.paused) { session.audio.update({ ...session.driver.sample(state.settings), phase: 'paused' }); return; }
+  session.driver.advance(delta, state.settings, ({ state: sample, delta: dt, events }) => {
+    session.audio.update(sample, dt);
+    for (const event of events) session.audio.event({ ...event, id: ++session.eventId, runId: sample.runId, time: sample.elapsed, x: 0, z: 0 }, sample);
+  });
+  // Volume changes also take effect on a zero-delta subscription update.
+  if (delta <= 0) session.audio.update(session.driver.sample(state.settings));
+  if (session.driver.finished) stopAudioComparison();
 }
-/** Called by the actual Play/Resume/input gesture so browsers can authorize playback. */
-export function unlockGameAudio() {
-  unlocked = true;
-  if (!bank || !getGameRuntimeState().settings.sound) return;
-  for (const key of ['engine', 'tires'] as const) {
-    const player = bank[key][0];
-    if (player.isLoaded && !player.playing) { player.volume = 0; player.play(); }
-  }
+export function handleGameAudioEvent(event: GameEvent) {
+  return comparison ? false : controller?.event(event, getGameRuntimeState()) ?? false;
 }
-export function playGameSound(sound: Exclude<Sound, 'engine' | 'tires'>) {
-  if (!bank || !unlocked || !getGameRuntimeState().settings.sound) return;
-  const players = bank[sound];
-  const cursor = cursors[sound] ?? 0;
-  cursors[sound] = cursor + 1;
-  const player = players[cursor % players.length];
-  if (!player.isLoaded) return;
-  player.volume = sound === 'crash' ? 0.48 : sound === 'turn' ? 0.32 : 0.42;
-  const token = generation;
-  void player.seekTo(0).then(() => {
-    const s = getGameRuntimeState();
-    if (token === generation && s.settings.sound && s.phase !== 'paused' && s.phase !== 'menu') player.play();
-  }).catch(() => {});
+export function setGameAudioForeground(active: boolean) {
+  foreground = active;
+  if (!active) stopAudioComparison();
+  controller?.setForeground(active);
 }
-export function syncGameAudio() {
-  if (!bank || !unlocked) return;
-  const s = getGameRuntimeState();
-  const active = s.settings.sound && s.phase === 'playing';
-  for (const key of ['engine', 'tires'] as const) {
-    const player = bank[key][0];
-    if (!active) { if (player.playing) player.pause(); continue; }
-    if (!player.isLoaded) continue;
-    if (!player.playing) player.play();
-    player.volume = key === 'engine' ? 0.12 + Math.min(0.1, s.speed / 300) : s.swing.slip * 0.12 + s.edgeWarning * 0.08;
-    if (key === 'engine') player.setPlaybackRate(0.8 + s.speed / 40);
-  }
-  if (!active) for (const [key, players] of Object.entries(bank)) {
-    if (key === 'engine' || key === 'tires') continue;
-    if (!s.settings.sound || s.phase === 'paused' || s.phase === 'menu') for (const player of players) if (player.playing) player.pause();
-  }
+export function playUiSound() { unlockGameAudio(); syncGameAudio(); (comparison?.audio ?? controller)?.cue('click', 1, true); }
+export function auditionGameSound(cue: CueId) {
+  if (__DEV__) { unlockGameAudio(); syncGameAudio(); (comparison?.audio ?? controller)?.cue(cue, 1, true); }
+}
+/** Same policy/backend as the game, with its own event cursor and no gameplay writes. */
+export function startAudioComparison() {
+  if (!__DEV__ || !foreground || !getGameRuntimeState().settings.sound) return;
+  stopAudioComparison();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { AudioComparison } = require('./audioComparison') as typeof import('./audioComparison');
+  const state = getGameRuntimeState(), audio = new AudioController(createAudioBackend());
+  const session = { driver: new AudioComparison(), audio, ready: false, paused: false, eventId: 0,
+    hostRunId: state.runId, hostPhase: state.phase };
+  comparison = session; controller?.setForeground(false); audio.update(session.driver.sample(state.settings));
+  // prepare creates the browser audio context synchronously; unlock remains inside the gesture.
+  const preparation = audio.prepare(); audio.unlock();
+  void preparation.then(() => { if (comparison === session) session.ready = true; })
+    .catch(error => { if (comparison === session) { console.warn('[Sling Skid] Comparison unavailable.', error); stopAudioComparison(); } });
+}
+export function pauseAudioComparison(paused: boolean) {
+  if (!__DEV__ || !comparison) return;
+  comparison.paused = paused;
+  if (!paused) comparison.audio.unlock();
+  comparison.audio.update({ ...comparison.driver.sample(getGameRuntimeState().settings), ...(paused ? { phase: 'paused' as const } : {}) });
+}
+export function stopAudioComparison() {
+  if (!comparison) return;
+  const audio = comparison.audio; comparison = null; audio.dispose();
+  controller?.setForeground(foreground); controller?.update(getGameRuntimeState());
+}
+export function getAudioDiagnostics() {
+  const diagnostics = (comparison?.audio ?? controller)?.diagnostics();
+  return { loaded: 0, failed: 0, voices: 0, loops: 0, activeEffects: 0, eventsPlayed: 0, maxEventDelayMs: 0,
+    unlocked: false, musicBpm: 110, busGains: {} as Record<string, number>, tireState: 'rolling', tireIntensity: 0,
+    ...diagnostics,
+    comparison: comparison ? { active: true, ready: comparison.ready, paused: comparison.paused,
+      elapsed: comparison.driver.elapsed, duration: 48, section: comparison.driver.section }
+      : { active: false, ready: false, paused: false, elapsed: 0, duration: 48, section: 'Idle' } };
 }

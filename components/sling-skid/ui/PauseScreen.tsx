@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGameStore } from '../store/gameStore';
 import { unlockGameAudio } from '../audio/gameAudio';
 import GameButton from './GameButton';
+import AudioSettings from './AudioSettings';
 import { UI, uiStyles } from './styles';
 export default function PauseScreen() {
   const phase = useGameStore(s => s.phase);
@@ -28,6 +29,7 @@ export default function PauseScreen() {
           onPress={() => setSettings({ quality: settings.quality === 'auto' ? 'high' : settings.quality === 'high' ? 'low' : 'auto' })} style={styles.option}>
           <Text style={styles.optionText}>Graphics</Text><Text style={styles.quality}>{settings.quality.toUpperCase()} ↻</Text>
         </Pressable>
+        <View style={{ marginTop: 10 }}><AudioSettings /></View>
         <GameButton label="Back to the road" style={{ marginTop: 22 }} onPress={() => { unlockGameAudio(); resume(); }} />
         <GameButton label="Start a fresh run" secondary style={{ marginTop: 10 }} onPress={() => { unlockGameAudio(); restart(); }} />
       </ScrollView>

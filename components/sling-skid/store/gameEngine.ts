@@ -6,9 +6,9 @@ import { clamp, isOnRoad, normalizeAngle, projectRoadDistance, segmentLength, se
 export function emptySwing(quality: SwingState['quality'] = 'none'): SwingState {
   return { engaged: false, anchorIndex: -1, turnId: -1, tension: 0, zoneProgress: 0, cornerProgress: 0,
     turnTime: 0, centralTime: 0, chargedTime: 0, releaseCandidate: false, releaseWindow: false, releaseReady: false,
-    slip: 0, radialError: 0, lineState: 'neutral', quality };
+    chargedCueSent: false, readyCueSent: false, slip: 0, radialError: 0, lineState: 'neutral', quality };
 }
-export const DEFAULT_SETTINGS: GameSettings = { sound: true, haptics: true, reducedMotion: false, exitGuide: false, quality: 'auto' };
+export const DEFAULT_SETTINGS: GameSettings = { sound: true, sfxVolume: 0.8, musicVolume: 0.35, haptics: true, reducedMotion: false, exitGuide: false, quality: 'auto' };
 
 export function gradeTurn(swing: SwingState, exitAngle: number): TurnResult['quality'] {
   const ratio = swing.centralTime / Math.max(swing.turnTime, 1e-6);
@@ -58,7 +58,13 @@ export class GameEngine {
     this.state.phase = 'menu';
     this.accumulator = 0;
   }
-  setSettings(patch: Partial<GameSettings>) { this.state.settings = { ...this.state.settings, ...patch }; }
+  setSettings(patch: Partial<GameSettings>) {
+    const settings = { ...this.state.settings, ...patch };
+    for (const key of ['sfxVolume', 'musicVolume'] as const) {
+      settings[key] = Number.isFinite(settings[key]) ? clamp(settings[key], 0, 1) : this.state.settings[key];
+    }
+    this.state.settings = settings;
+  }
   hold() {
     const s = this.state;
     if (s.phase !== 'playing' || s.inputHeld) return;
@@ -78,7 +84,7 @@ export class GameEngine {
       s.swing.releaseCandidate = allowReward && s.phase === 'playing' && s.swing.releaseWindow
         && s.swing.chargedTime >= C.CHARGE_SECONDS;
       s.swing.engaged = false;
-      this.emit({ type: 'release' });
+      this.emit({ type: 'release', tension: s.swing.tension, canceled: !allowReward });
     }
   }
   pause() {
@@ -291,6 +297,19 @@ export class GameEngine {
     }
     if (exited) this.finishTurn(exited);
     this.resolveContext();
+    // Presentation events survive catch-up frames. Collision checks above always win.
+    // The latches live with the stable turn, so feathering/regrabbing cannot spam cues.
+    const liveSwing = s.swing;
+    if (liveSwing.engaged && liveSwing.turnId > s.lastScoredTurnId) {
+      if (liveSwing.chargedTime >= C.CHARGE_SECONDS && !liveSwing.chargedCueSent) {
+        liveSwing.chargedCueSent = true;
+        this.emit({ type: 'charged', turnId: liveSwing.turnId });
+      }
+      if (liveSwing.releaseReady && !liveSwing.readyCueSent) {
+        liveSwing.readyCueSent = true;
+        this.emit({ type: 'releaseReady', turnId: liveSwing.turnId });
+      }
+    }
     s.swing.slip = clamp(Math.abs(s.turnRate) * s.speed / 65 + Math.abs(s.lateralVelocity) / 8, 0, 1);
     s.swing.lineState = s.swing.engaged ? 'loading' : s.swing.slip > 0.2 ? 'drifting' : 'neutral';
     s.edgeWarning = clamp((Math.abs(s.lateralOffset) + C.WHEEL_HALF_TRACK - 2.8) / 1.2, 0, 1);

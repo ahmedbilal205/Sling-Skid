@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { AccessibilityInfo, AppState, BackHandler, Platform } from 'react-native';
 import { getGameRuntimeState, pauseGameRuntime, releaseSlingRuntime, resumeGameRuntime, triggerSlingRuntime, useGameStore } from './store/gameStore';
-import { unlockGameAudio } from './audio/gameAudio';
+import { setGameAudioForeground, unlockGameAudio } from './audio/gameAudio';
 export function useGameInput() {
   const source = useRef<string | null>(null);
   const begin = useCallback((id: string) => {
@@ -18,6 +18,7 @@ export function useGameInput() {
       if (next.runId !== previous.runId || next.phase !== 'playing') source.current = null;
     });
     const app = AppState.addEventListener('change', state => {
+      setGameAudioForeground(state === 'active');
       if (state !== 'active') { cancel(); pauseGameRuntime(); }
     });
     const back = Platform.OS === 'android' ? BackHandler.addEventListener('hardwareBackPress', () => {

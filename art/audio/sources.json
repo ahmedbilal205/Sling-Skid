@@ -1,0 +1,242 @@
+{
+  "idle": {
+    "file": "sources/idle/Vehicle_Car_Engine_Idle_Exterior_Loop_Mono_02.wav",
+    "original": "Vehicle_Car_Engine_Idle_Exterior_Loop_Mono_02.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "974ce6e0de7f5f1d498dfccc1214cbe01a1f0e4a2f846aa233cab8de931ebb7d"
+  },
+  "mid": {
+    "file": "sources/mid/Vehicle_Car_Engine_1000_RPM_Rear_Exterior_Loop_Mono.wav",
+    "original": "Vehicle_Car_Engine_1000_RPM_Rear_Exterior_Loop_Mono.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "e8cd05701e32186dea427862dd7f4e5c700e1938eeccb71f7e62b687cef9ca67"
+  },
+  "high": {
+    "file": "sources/high/Vehicle_Car_Engine_2000_RPM_Rear_Exterior_Loop_Mono.wav",
+    "original": "Vehicle_Car_Engine_2000_RPM_Rear_Exterior_Loop_Mono.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "41a2ad2784f3f4f8516ffacc96e23af6323ec16b6ab96e4fba8b0b8983e61f9c"
+  },
+  "road": {
+    "file": "sources/road/Vehicle_Car_Drive_Exterior_Loop_Mono.wav",
+    "original": "Vehicle_Car_Drive_Exterior_Loop_Mono.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "c5892dbdaca4c15d8607e525560446dc2bf85235406ac52dbe3fc8bf503b46e7"
+  },
+  "wind": {
+    "file": "sources/wind/Ambiance_Wind_Calm_Loop_Stereo.wav",
+    "original": "Ambiance_Wind_Calm_Loop_Stereo.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "5ccce3e44482edb3ae65e6cf1662e208e90a182181664f7ac6b05778e8671baa"
+  },
+  "birds": {
+    "file": "sources/birds/Ambiance_Forest_Birds_Loop_Stereo.wav",
+    "original": "Ambiance_Forest_Birds_Loop_Stereo.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "98b1d9ea7542b496d97a182fcee828bc5d0df39b857ef3b7323c592912e1d372"
+  },
+  "winch": {
+    "file": "sources/winch/Vehicle_Car_Electric_Window_Closing_Mono.wav",
+    "original": "Vehicle_Car_Electric_Window_Closing_Mono.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "b2ff0ab37bb3a021fcab079c034c925a06494394e687ac6514e8cea500642d94"
+  },
+  "ignition": {
+    "file": "sources/ignition/Vehicle_Car_Start_Engine_Exterior_Mono.wav",
+    "original": "Vehicle_Car_Start_Engine_Exterior_Mono.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "ab443e49c6544e47368ba5907ca80bd7c7da6eba115001a52878fd326f2f602b"
+  },
+  "metal0": {
+    "file": "sources/metal0/impactMetal_light_000.ogg",
+    "original": "impactMetal_light_000.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "sha256": "33b5e6e37c6e9d54e07bf5a89b12c76e879f40c1ea83cdd82714df1d6f9fec6d"
+  },
+  "thud0": {
+    "file": "sources/thud0/impactMetal_heavy_000.ogg",
+    "original": "impactMetal_heavy_000.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "sha256": "e07045693e4a2b3d165c424e3dab4c781d9ff8880a386880ac89a51315d7f831"
+  },
+  "spring0": {
+    "file": "sources/spring0/door spring - Region #1.wav",
+    "original": "door spring - Region #1.wav",
+    "author": "bart",
+    "url": "https://opengameart.org/content/spring-sounds",
+    "license": "CC0-1.0",
+    "sha256": "4f5ed7c317fe5ae3bb0a12a277dfbc70766f9c0b94a917d069d41978bb4837c1"
+  },
+  "metal1": {
+    "file": "sources/metal1/impactMetal_light_001.ogg",
+    "original": "impactMetal_light_001.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "sha256": "fba69c467ddd85da7b1d82e259f936b876d9ba6a3d6f1b24bdd10468e46bfe08"
+  },
+  "thud1": {
+    "file": "sources/thud1/impactMetal_heavy_001.ogg",
+    "original": "impactMetal_heavy_001.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "sha256": "83554049f81f4db9209379e103c30bfa63f65c42189a03f300b045c2c82e23ae"
+  },
+  "spring1": {
+    "file": "sources/spring1/door spring - Region #2.wav",
+    "original": "door spring - Region #2.wav",
+    "author": "bart",
+    "url": "https://opengameart.org/content/spring-sounds",
+    "license": "CC0-1.0",
+    "sha256": "09da762d312b673ff55c7e89c8f96329bb6a6d331b805688487d7847dc1aabbd"
+  },
+  "metal2": {
+    "file": "sources/metal2/impactMetal_light_002.ogg",
+    "original": "impactMetal_light_002.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "sha256": "25a96f90a9a1f88a531e824e126f0519504625e5635e65a72e4f31611428db29"
+  },
+  "thud2": {
+    "file": "sources/thud2/impactMetal_heavy_002.ogg",
+    "original": "impactMetal_heavy_002.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "sha256": "b914c8f1eb7c0f34bb165d7c77f4be0351f6be0660c13c53e65424e262e2c093"
+  },
+  "spring2": {
+    "file": "sources/spring2/door spring - Region #3.wav",
+    "original": "door spring - Region #3.wav",
+    "author": "bart",
+    "url": "https://opengameart.org/content/spring-sounds",
+    "license": "CC0-1.0",
+    "sha256": "cc22690067055dc88a0811c15608539cccfc8020248194125ae81285d613c841"
+  },
+  "skid": {
+    "file": "sources/skid/skid-loop.wav",
+    "original": "skid-loop.wav",
+    "author": "Mike Koenig (SoundBible); edited by qubodup",
+    "url": "https://opengameart.org/content/car-tire-skid-squealing",
+    "license": "CC-BY-3.0",
+    "sha256": "47b47cc9743fd8fad377082f5d81a4e6d006f5ce3687311d4932f53a3fb5a2e4"
+  },
+  "pluck": {
+    "file": "sources/pluck/pluck_001.ogg",
+    "original": "pluck_001.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "sha256": "be97ec4893a02d6eccfb678daa76c83e34cb2583b834ec2593d2641def739fa4"
+  },
+  "click": {
+    "file": "sources/click/switch_001.ogg",
+    "original": "switch_001.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "sha256": "3b74efad87f1e69dbd1d05c5ad952ab90859b5a3d11da6ec5bd79b4f03b42afa"
+  },
+  "ready": {
+    "file": "sources/ready/confirmation_001.ogg",
+    "original": "confirmation_001.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "sha256": "063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a"
+  },
+  "pizzi": {
+    "file": "sources/pizzi/jingles_PIZZI00.ogg",
+    "original": "jingles_PIZZI00.ogg",
+    "author": "Kenney",
+    "url": "https://kenney.nl/assets/music-jingles",
+    "license": "CC0-1.0",
+    "sha256": "b442ade3308a2bbda4b8c572c86f9f1071c7bdbcfb1e6f915d35c605b61bd475"
+  },
+  "music": {
+    "file": "sources/music/Funked Up.mp3",
+    "original": "Funked Up.mp3",
+    "author": "Joth",
+    "url": "https://opengameart.org/content/funked-up",
+    "license": "CC0-1.0",
+    "sha256": "57cd81254a0f4e068535c5421f93b586514332ad2377f81aea190dd91659fff3"
+  },
+  "musicGroove": {
+    "file": "sources/musicGroove/03 HoliznaCC0 - Breath.mp3",
+    "original": "03 HoliznaCC0 - Breath.mp3",
+    "author": "Holizna",
+    "url": "https://opengameart.org/content/funk-collection",
+    "license": "CC0-1.0",
+    "sha256": "c62b118aca01295b962c910db262a202b6a1c35371024c79ec1f8dd8a4a89af3"
+  },
+  "skidLong": {
+    "file": "sources/skidLong/tires_squal_loop.wav",
+    "original": "tires_squal_loop.wav",
+    "author": "audible-edge (Tom Haigh); loop edit by qubodup",
+    "url": "https://opengameart.org/content/car-tire-squeal-skid-loop",
+    "license": "CC-BY-3.0",
+    "sha256": "2b341cfa20987388fcca9fd91d8be5056cb6c6c54abc2a97846c2be5e5a4f604"
+  },
+  "collision": {
+    "file": "sources/collision/qubodup-crash.ogg",
+    "original": "qubodup-crash.ogg",
+    "author": "qubodup",
+    "url": "https://opengameart.org/content/crash-collision",
+    "license": "CC0-1.0",
+    "sha256": "e468ee00a6c94313cf4efcf347b5f4e51e98e629608be277a8f58feb5e2267ff"
+  },
+  "carBody0": {
+    "file": "sources/carBody0/Vehicle_Car_Door_Closing_Exterior_Mono_01.wav",
+    "original": "Vehicle_Car_Door_Closing_Exterior_Mono_01.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "b62680bb5eea17402f09ecab3bd24ee16d38217a008d0d227cc08c39561b28f1"
+  },
+  "carBody1": {
+    "file": "sources/carBody1/Vehicle_Car_Door_Closing_Exterior_Mono_02.wav",
+    "original": "Vehicle_Car_Door_Closing_Exterior_Mono_02.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "06b51f8a59a4c71faba5c7973add1287aaa51a82292d392eab0cd2463333b169"
+  },
+  "carBody2": {
+    "file": "sources/carBody2/Vehicle_Car_Door_Closing_Exterior_Mono_03.wav",
+    "original": "Vehicle_Car_Door_Closing_Exterior_Mono_03.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "96bf2ac6218b3c1838460ab94bd9c0b43a6e3d8913e9f373fcb4b18a1593edc7"
+  },
+  "carTrunk": {
+    "file": "sources/carTrunk/Vehicle_Car_Trunk_Close_Impact_Mono.wav",
+    "original": "Vehicle_Car_Trunk_Close_Impact_Mono.wav",
+    "author": "NOX SOUND",
+    "url": "https://nox-sound-design.itch.io/essentials-series-sfx-nox-sound",
+    "license": "CC0-1.0",
+    "sha256": "5e6804c7f2465aef42c32e812930193b481f371e042b6048056b6f26b6b7eab0"
+  }
+}

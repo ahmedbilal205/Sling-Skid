@@ -1,12 +1,12 @@
 # Sling Skid Project Guide
 
-Contributor handoff updated September 13, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
+Contributor handoff updated September 19, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
 
 ## What the game is
 
 Sling Skid is an endless one-touch arcade driver. A stylized police car travels through a seeded countryside course. Holding near a bend attaches a tether and turns the car around its anchor; releasing sends the car straight along its current heading. The road does not steer or recenter the car. A well-timed, charged release earns a slingshot burst after a safe exit. Crossing the asphalt edge with a wheel contact immediately ends the run.
 
-The app remains Expo Router + React Native + React Three Fiber + Three/WebGPU + Zustand. `react-native-webgpu` provides the native canvas. The scenery combines Blender-made trees and buildings with procedural props and original synthesized sound effects. The car uses an articulated derivative of the original police GLB, edited in Blender; the original assets remain preserved. Legacy grass textures are not loaded.
+The app remains Expo Router + React Native + React Three Fiber + Three/WebGPU + Zustand. `react-native-webgpu` provides the native canvas. The scenery combines Blender-made trees and buildings with procedural props and processed recorded sound effects. The car uses an articulated derivative of the original police GLB, edited in Blender; the original assets remain preserved. Legacy grass textures are not loaded.
 
 No economy, progression, backend, daily challenge, or extra driving buttons are implemented.
 
@@ -30,7 +30,7 @@ npm run ios
 npm test
 npm run typecheck
 npm run lint
-npm run audio:generate
+npm run audio:build # Python setup: art/audio/README.md
 ```
 
 Native needs a development build, not Expo Go. Adding `expo-audio` requires a new native build. The app config disables recording permissions and explicitly blocks Android `RECORD_AUDIO`; playback does not request microphone access. For the connected Samsung A51, the working Expo device selector was `SM_A515F`; its adb serial was not accepted by that CLI invocation. Use the device name reported by Expo when selecting a device.
@@ -60,9 +60,9 @@ WebGPU 0.10 uses `AHardwareBuffer` APIs introduced in Android 8.0, so `expo-buil
 | Road, scenery, anchors, camera | `track/TrackMesh.tsx`, `track/Environment.tsx`, `track/AnchorNode.tsx`, `camera/FollowCamera.tsx` |
 | Touch, keyboard, lifecycle | `useGameInput.ts`, `SlingSkidGame.native.tsx`, `SlingSkidGame.web.tsx` |
 | Menus, HUD, guidance, results | `ui/` |
-| Sound and haptics | `audio/gameAudio.ts`, `audio/GameFeedback.tsx` |
+| Sound and haptics | `audio/AudioController.ts`, platform `audioBackend` files, `audio/gameAudio.ts`, `audio/GameFeedback.tsx` |
 | Native canvas and presentation | Repository-root `components/webgpu/webgpu-fiber-canvas.tsx`, `components/webgpu/present-frame.ts` |
-| Regression tests and audio generation | Repository-root `scripts/test-game.cjs`, `scripts/generate-audio.py` |
+| Regression tests and audio processing | `scripts/test-game.cjs`, `scripts/test-audio.cjs`, `scripts/build-audio.py`, `art/audio/` |
 
 ## Runtime architecture
 
@@ -90,7 +90,7 @@ Pausing during a crash preserves that phase for resumption. Starting a run reset
 
 Public store actions: `startGame(seed?)`, `triggerSling()`, `releaseSling(allowReward?)`, `pauseGame()`, `resumeGame()`, `returnToMenu()`, `endGame()`, and `setSettings(patch)`.
 
-Gameplay events have a monotonically increasing ID, run ID, simulation time, and world position. Event types are `start`, `attach`, `release`, `turn`, `burst`, and `crash`; turn/crash events also carry their result/cause. The engine retains the latest 32 events. `scene/useGameEvents.ts` reads them directly at frame priority -20, after simulation, with a cursor per mounted consumer. This avoids depending on throttled UI snapshots for transient cues. The queue is bounded, not a persistent event log; remounting a consumer creates a new cursor, so keep effect consumers mounted across ordinary quality and phase changes.
+Gameplay events have a monotonically increasing ID, run ID, simulation time, and world position. Event types are `start`, `attach`, `release`, `charged`, `releaseReady`, `turn`, `burst`, and `crash`; turn/crash events also carry their result/cause. Charge/readiness carry stable turn IDs; release carries tension and whether it was canceled. Charge fires once after 0.35 seconds of sufficient tension in the bend. Readiness fires once on entering the existing cyan alignment state, and does not promise a burst. The engine retains the latest 32 events. `scene/useGameEvents.ts` reads them directly at frame priority -20, after simulation, with a cursor per mounted consumer. This avoids depending on throttled UI snapshots for transient cues. The queue is bounded, not a persistent event log; remounting a consumer creates a new cursor, so keep effect consumers mounted across ordinary quality and phase changes.
 
 Use `runId` to clear visual pools, input ownership, and pending audio on a new run. Segment array indices change during pruning; use segment IDs for turn identity and duplicate-score protection. `endGame()` triggers the crash phase rather than jumping straight to results.
 
@@ -199,11 +199,19 @@ For the native JPEG, create a separate `Asset` from the resolved name/type/hash/
 
 ## Audio and UI
 
-`audio/gameAudio.ts` preloads original WAV clips into reusable `expo-audio` players. Engine and tire loops vary with driving state. Discrete events trigger pooled cues. The real Play/Resume/input gesture unlocks web playback. Run resets stop previous sounds and invalidate pending playback requests. Audio initialization failure allows play to continue without sound. `GameFeedback.tsx` handles event sounds, native haptics, edge chatter cooldowns, and player disposal.
+The 29-clip bank contains downloaded recordings and **Breath by Holizna** (CC0), 4,771,354 bytes shipped. Original NOX/Kenney/spring sources are retained; a newly downloaded Tom Haigh/qubodup tire loop supplies longer rubber textures. Source pages, originals, checksums and editing recipes live under `art/audio/`; only processed files in `assets/audio/` enter Metro. Read [processing and mixing rules](art/audio/README.md) and [credits](art/audio/CREDITS.md). `npm run audio:build` processes licensed recordings and does not synthesize music.
 
-The WAV files under `assets/audio/` are generated by `scripts/generate-audio.py` using deterministic synthesis; they do not contain third-party recordings.
+`audio/AudioController.ts` owns sound policy outside React and the simulation. Tires transition through rolling, bite, sustained scrub and grip recovery. Audio-only cornering load and road-relative slide come from existing `turnRate`, `speed` and `lateralVelocity`; these do not represent a new physical wheel-slip model. Strong squeal requires sustained stress. Tire playback also requires an engaged sling inside the current road arc; release or crossing onto a straight immediately clears the tire loops/cues and accumulated intensity. Approach/exit control zones and residual lateral velocity cannot extend playback. Boundary transitions bypass the 30 Hz mix throttle. Adjacent engine layers crossfade with speed, cable creaks follow tension, and countryside ambience plays only in menus/results. Good/Weak turns have no jingle; ordinary Perfect gets a small mechanical flourish, and confirmed slingshots receive the coordinated musical/engine payoff.
 
-The HUD shows score, distance, chain, a compact animated speedometer, and pause. Upcoming-turn cues identify light/sweeping/sharp, left/right, and distance. Driving cues teach holding around an anchor, aiming down the exit, and releasing to travel straight; prompts only mention the dashed line when the exit guide is enabled. A held tether after a completed turn prompts release. Results show score, distance, Perfect turns, slingshots, and a crash explanation matched to the unassisted controls. Settings are session-only: sound, haptics, reduced motion, exit guide, and graphics quality. Exit guide starts off and retains the player's choice across retries within the session. It only controls the preview line; turn prompts, the release window, and reward rules remain independent.
+Six logical groups keep music, engine/road, tires, sling/feedback, crash and UI independent. Sustained skid lowers music by up to 9 dB; timing cues briefly make room in music/tires. The strongest request per group wins. Fixed calibrated master gain replaces amplitude-sum volume riding. Crashes carry the incoming tire/engine sounds into a short fade and add a body hit/rattle, with only a contextual 0–4 dB music dip. Music is never forcibly cut for impact.
+
+Music tempo maps `paceSpeed` from the engine's initial/maximum constants to 110–124 BPM, using two-second smoothing and a 2 BPM/s change limit. Bursts do not jerk the tempo. Crash holds tempo, results ease toward 110, retries preserve phrase position and ease toward the new pace, and pause/background freezes playback. Native reuses expo-audio players with pitch correction for music. Web effects use decoded Web Audio buffers; two music-only media players use `preservesPitch` and feed the music gain group. Explicit phrase boundaries and an outgoing tail preserve complete bars at every tempo. Lifecycle tokens guard seeks/play promises; native music transitions compensate seek latency.
+
+Run, pause, mute, background and disposal cancel pending effects. Late events are discarded; charge/alignment remain deduplicated per run/turn; six effect voices and reusable music players bound resources. Audio mixing updates up to 30 Hz; backends maintain music transitions separately. First browser playback requires a real gesture. Haptics retain their independent setting.
+
+Sound & music is reachable from start and pause, with master mute, Effects (0.8 default), Music (0.35 default), and accessible source credits. Development builds include a 48-second audio-only storyboard, group/BPM/tire diagnostics, individual cues and seed-42/7 ten-minute input replays through the real simulation. The storyboard uses the same controller/backend with isolated event state and never changes gameplay. Production controls omit these tools. Offline full-mix renders compare assets at fixed tempos; they do not establish live tempo-transition quality or speaker latency.
+
+The HUD shows score, distance, chain, a compact animated speedometer, and pause. Upcoming-turn cues identify light/sweeping/sharp, left/right, and distance. Driving cues teach holding around an anchor, aiming down the exit, and releasing to travel straight; prompts only mention the dashed line when the exit guide is enabled. A held tether after a completed turn prompts release. Results show score, distance, Perfect turns, slingshots, and a crash explanation matched to the unassisted controls. Settings are session-only: sound, sfxVolume, musicVolume, haptics, reduced motion, exit guide, and graphics quality. Exit guide starts off and retains the player's choice across retries within the session. It only controls the preview line; turn prompts, the release window, and reward rules remain independent.
 
 The root layout uses `hooks/use-keep-screen-awake.native.ts` with [Expo KeepAwake for SDK 57](https://docs.expo.dev/versions/v57.0.0/sdk/keep-awake/). The native app prevents idle screen sleep while visible, including menu, play, pause, and results. It does not change the device timeout setting, block the power button, or keep other apps awake. The web hook is a no-op. `expo-keep-awake` remains an explicit dependency and is aligned with SDK 57.
 
@@ -259,7 +267,44 @@ Check whether memory plateaus after warmup. Distinguish a low-memory kill / allo
 
 ## Verification
 
-`npm test` uses Node's test runner with TypeScript transpiled in memory. It covers:
+### Expressive skid / adaptive soundtrack redesign — September 19, 2026
+
+Skid-boundary correction: tire loops and bite/grip cues now require an engaged sling inside the current road arc. Release and the first straight snapshot stop them immediately, clear intensity, and cannot retrigger from residual lateral velocity or a retained anchor. Boundary updates bypass continuous-mix throttling; music/engine attenuation still recovers smoothly. Added five regressions for early release, held arc exits at 30/60/120 FPS, false straight triggers, canceled grip tails and crashes after an ended skid. **87 tests**, TypeScript, lint and all three production exports pass. The live 48-second comparison completed with all 29 clips loaded and no playback errors; the user's paused run was preserved.
+
+Second listening revision: replaced all three crash clips with NOX car-door/trunk recordings layered with the newly browser-downloaded CC0 **Crash Collision** by qubodup. The old Kenney/spring crash is retired. The replacement has a denser first 150 ms and short natural decay. Opened the scrub recording to 3.4 kHz with midrange presence, raised tire gains, and fixed the .20 entry threshold that excluded ordinary .08–.18-intensity bends. Tire entry/exit/re-entry now uses .065/.045/.075 with a concave gain response. A real-physics opening-bend regression passes at 30/60/120 FPS; **82 tests**, TypeScript and lint pass. Maximum-volume 110/124 BPM renders peak at **−7.95/−8.21 dBTP**, without clipping. The current bank is **29 clips / 4,739,798 bytes**. Web/Android/iOS production exports pass. The refreshed in-app browser loaded all 29 clips with zero failures and completed the live 48-second comparison with no playback errors. Earlier numerical results below describe earlier revisions.
+
+Follow-up listening feedback: reduced engine layers by about 8 dB and road texture by about 7 dB; raised tire sustain/bite/grip by about 3 dB and crash impact by 4 dB. Music, master gain and automatic attenuation behavior are unchanged. All 81 tests, TypeScript and lint pass after this balance adjustment. Maximum-volume storyboard renders at 110/124 BPM peak at −8.38/−8.46 dBTP with zero clipping (`work/audio-balance-revision/`). The production exports and ten-minute replay documented below precede this gain-only adjustment.
+
+Replaced the soundtrack with downloaded **Breath by Holizna**, prepared a complete 16-bar phrase, and added pitch-preserving 110–124 BPM progression. Downloaded Holizna's Funk Collection, Simple Action Beat and the Tom Haigh/qubodup tire recording through the asset-page browser flows. Breath, Sleep and Simple Action Beat have full-mix, loudness-matched 110/124 BPM audition renders under ignored `work/`. The selected music's natural tempo is about 106 BPM; it receives a modest fixed preparation to 110 before runtime tempo changes. No code-generated replacement composition was introduced.
+
+Added longer tire sustain, bite/grip transitions, sparse cable creaks, mechanical charge/alignment feedback, quieter routine rewards and contextual crash mixing. Music continues during collisions, with independent groups and strongest-request attenuation. Existing gameplay physics/reward rules are unchanged by this redesign.
+
+All **81 tests**, TypeScript, lint, diff checks and **web/Android/iOS production exports** pass. The bank remains 29 clips, **4,771,354 bytes**, and rebuilds byte-identically. Development comparison/replay controls are absent from all three production bundles. New backend regressions cover source-time phrase boundaries, native seek latency compensation, interrupted browser play promises, independent group gains and literal master gain.
+
+The offline 48-second storyboard at default volumes measures about −28.66 LUFS before audition matching. At maximum Effects and Music volume, 110/117/124 BPM renders measure −23.21/−23.27/−23.22 LUFS; worst true peak is **−8.22 dBTP**, with zero clipping and no limiter. Every mechanical loop's boundary sample jump remains below its own 99.9th-percentile internal jump. These numerical results establish headroom and basic continuity; they do not establish human preference, inaudible seams or acoustic latency.
+
+The redesigned bank completed a fresh ten-minute Chrome seed-7 replay on September 19: **242 Perfect turns, 23 slingshots, 18,505 m**. All 29 clips loaded with zero reported audio failures. Late-run samples at 435–585 seconds held 124 BPM, 0–2 active effects and 5–7 active loop/music players; geometry/texture counts remained 55/six. The largest recorded event-to-render dispatch delay was 17 ms, which excludes output-device latency. The 48-second live comparison, retry, quick pause/resume, mute/unmute and volume changes produced no audio errors. The existing React Native Web `pointerEvents` warning remains.
+
+The current production web export passed real-UI start, pause and independent Effects/Music control checks, restored to the default 80%/35% settings. Developer controls were absent. This desktop run verifies browser behavior and resource stability; it is not a human listening-quality or acoustic-latency sign-off.
+
+Native speaker/headphone listening remains **unverified**: `adb devices -l` listed no attached device. Successful native exports and mocked native playback checks are separate from real-device listening. Blind cue recognition, acoustic event-to-speaker latency, listening fatigue and final subjective soundtrack preference require human listening feedback.
+
+### Recorded audio overhaul — September 15, 2026
+
+All 60 tests, TypeScript, lint, diff checks and web/Android/iOS production exports passed. A clean rebuild produced 29 byte-identical assets. The shipped bank is 4,766,314 bytes; selected source originals remain outside Metro's shipped asset imports. Development audition/replay strings are absent from all three production bundles. No native dependency or recording permission was added.
+
+Chrome checks verified asset loading, start/pause settings, independent volume changes, accessible credits, master mute (zero active loops/effects), distinct cue audition, resume countdown, and seeded driving. A clean session loaded all 29 clips with zero audio failures. The existing React Native Web pointerEvents warning remains. The processor now replaces completed audio files atomically, preventing partial files from reaching Metro during an edit/rebuild.
+
+A ten-minute Chrome session using the seed-7 input replay reached 242 completed Perfect turns and 23 earned slingshots. Twenty frame samples from 15–585 simulation seconds retained 29 decoded clips with zero failures; observed active effects peaked at two and loops/music players at nine (the effect cap is separately stress-tested at six). Geometry/texture counters settled at 55/six. The largest recorded simulation-to-render dispatch delay was 17 ms. This is dispatch timing on this desktop, not acoustic onset latency or a native performance result. Afterward, immediate retry/pause and rapid mute/unmute produced no new audio errors.
+
+The exported web build also passed start, pause, settings and volume-control checks at 320×568 CSS pixels. Controls retained 44 px targets, the settings panel scrolled, and developer controls were absent. The viewport was restored after testing. This is browser layout emulation, not native touch or listening validation.
+
+Offline checks decoded the AAC successfully (peak −3.11 dBFS), verified mechanical loop boundary sample jumps below each loop's 99.9th-percentile internal sample jump, and generated an old/new effects comparison at −23.88 LUFS. These numerical checks do not establish inaudible seams, timbral quality or listener recognition.
+
+Native listening is **unverified**: adb listed no attached device, and local Xcode/CocoaPods remain unavailable. Android/iOS speaker and headphone balance, an acoustic event-to-speaker latency below 100 ms, and blind recognition of charge/alignment/success remain acceptance work. Exports, mocked native players, and browser rendering-delay measurements are not substitutes for these checks.
+
+
+`npm test` includes audio transition, 30/60/120 FPS cue delivery, cue deduplication, cancellation, grades, six-voice priority, independent buses, sustained skid ducking, strongest-wins attenuation, tempo smoothing, load/play rejection, asynchronous seek invalidation, ten-minute variable-tempo transport, full-mix storyboard isolation, disposal and asset provenance tests. It uses Node's test runner with TypeScript transpiled in memory. It covers:
 
 - 100 seeded courses, each extended to 116 segments, across the difficulty range.
 - Continuity, IDs, clearance, minimum approach lengths, and immutable existing segments.

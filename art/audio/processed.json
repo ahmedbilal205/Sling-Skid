@@ -1,0 +1,176 @@
+{
+  "engineLow": {
+    "filename": "engineLow.wav",
+    "duration": 4.0,
+    "loop": true,
+    "peakDb": -2.85
+  },
+  "engineMid": {
+    "filename": "engineMid.wav",
+    "duration": 4.0,
+    "loop": true,
+    "peakDb": -2.85
+  },
+  "engineHigh": {
+    "filename": "engineHigh.wav",
+    "duration": 4.0,
+    "loop": true,
+    "peakDb": -2.85
+  },
+  "tireScrub": {
+    "filename": "tireScrub.wav",
+    "duration": 3.36839,
+    "loop": true,
+    "peakDb": -3.35
+  },
+  "tireSqueal": {
+    "filename": "tireSqueal.wav",
+    "duration": 3.111497,
+    "loop": true,
+    "peakDb": -5.56
+  },
+  "tireBite": {
+    "filename": "tireBite.wav",
+    "duration": 0.18,
+    "loop": false,
+    "peakDb": -7.07
+  },
+  "tireGrip": {
+    "filename": "tireGrip.wav",
+    "duration": 0.2,
+    "loop": false,
+    "peakDb": -6.86
+  },
+  "road": {
+    "filename": "road.wav",
+    "duration": 6.0,
+    "loop": true,
+    "peakDb": -2.85
+  },
+  "ambience": {
+    "filename": "ambience.wav",
+    "duration": 10.0,
+    "loop": true,
+    "peakDb": -2.85
+  },
+  "tension": {
+    "filename": "tension.wav",
+    "duration": 3.8,
+    "loop": true,
+    "peakDb": -10.03
+  },
+  "attach0": {
+    "filename": "attach0.wav",
+    "duration": 0.2,
+    "loop": false,
+    "peakDb": -4.24
+  },
+  "release0": {
+    "filename": "release0.wav",
+    "duration": 0.32,
+    "loop": false,
+    "peakDb": -2.85
+  },
+  "crash0": {
+    "filename": "crash0.wav",
+    "duration": 0.8,
+    "loop": false,
+    "peakDb": -2.16
+  },
+  "attach1": {
+    "filename": "attach1.wav",
+    "duration": 0.2,
+    "loop": false,
+    "peakDb": -3.82
+  },
+  "release1": {
+    "filename": "release1.wav",
+    "duration": 0.32,
+    "loop": false,
+    "peakDb": -2.85
+  },
+  "crash1": {
+    "filename": "crash1.wav",
+    "duration": 0.8,
+    "loop": false,
+    "peakDb": -2.16
+  },
+  "attach2": {
+    "filename": "attach2.wav",
+    "duration": 0.2,
+    "loop": false,
+    "peakDb": -3.92
+  },
+  "release2": {
+    "filename": "release2.wav",
+    "duration": 0.32,
+    "loop": false,
+    "peakDb": -2.85
+  },
+  "crash2": {
+    "filename": "crash2.wav",
+    "duration": 0.8,
+    "loop": false,
+    "peakDb": -2.16
+  },
+  "charged": {
+    "filename": "charged.wav",
+    "duration": 0.18,
+    "loop": false,
+    "peakDb": -9.65
+  },
+  "releaseReady": {
+    "filename": "releaseReady.wav",
+    "duration": 0.18,
+    "loop": false,
+    "peakDb": -3.48
+  },
+  "perfect": {
+    "filename": "perfect.wav",
+    "duration": 0.38,
+    "loop": false,
+    "peakDb": -5.68
+  },
+  "burst": {
+    "filename": "burst.wav",
+    "duration": 0.6,
+    "loop": false,
+    "peakDb": -2.85
+  },
+  "burstPerfect": {
+    "filename": "burstPerfect.wav",
+    "duration": 0.6,
+    "loop": false,
+    "peakDb": -2.85
+  },
+  "start": {
+    "filename": "start.wav",
+    "duration": 0.3,
+    "loop": false,
+    "peakDb": -2.85
+  },
+  "click": {
+    "filename": "click.wav",
+    "duration": 0.075011,
+    "loop": false,
+    "peakDb": -8.2
+  },
+  "countdown": {
+    "filename": "countdown.wav",
+    "duration": 0.1,
+    "loop": false,
+    "peakDb": -5.71
+  },
+  "go": {
+    "filename": "go.wav",
+    "duration": 0.18,
+    "loop": false,
+    "peakDb": -8.02
+  },
+  "music": {
+    "filename": "music.m4a",
+    "duration": 35.089093,
+    "loop": true,
+    "peakDb": -3.74
+  }
+}

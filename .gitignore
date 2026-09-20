@@ -46,3 +46,6 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Local audio downloads, tools, comparison renders and exports
+/work/

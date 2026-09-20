@@ -29,6 +29,8 @@ export interface SwingState {
   releaseCandidate: boolean;
   releaseWindow: boolean;
   releaseReady: boolean;
+  chargedCueSent: boolean;
+  readyCueSent: boolean;
   slip: number;
   radialError: number;
   lineState: SwingLineState;
@@ -43,13 +45,17 @@ export interface TurnResult {
   slingshot: boolean;
 }
 type EventPayload =
-  | { type: 'start' | 'attach' | 'release' | 'burst' }
+  | { type: 'start' | 'attach' | 'burst' }
+  | { type: 'release'; tension: number; canceled: boolean }
+  | { type: 'charged' | 'releaseReady'; turnId: number }
   | { type: 'turn'; result: TurnResult }
   | { type: 'crash'; cause: 'inside' | 'outside' | 'roadEdge' };
 export type GameEvent = EventPayload & { id: number; runId: number; time: number; x: number; z: number };
 export type GameEventPayload = EventPayload;
 export interface GameSettings {
   sound: boolean;
+  sfxVolume: number;
+  musicVolume: number;
   haptics: boolean;
   reducedMotion: boolean;
   exitGuide: boolean;
