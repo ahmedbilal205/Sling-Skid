@@ -613,7 +613,7 @@ test('native car loading extracts Android release drawables before reading textu
     // Run the installed Expo Asset implementation, including its Android drawable
     // "already downloaded" shortcut. Only native I/O and image decoding are doubled.
     const { Asset } = evaluate('node_modules/expo-asset/src/Asset.ts', {
-      '@react-native/assets-registry/registry': { getAssetByID: id => metadata[id] },
+      'react-native': { AssetRegistry: { getAssetByID: id => metadata[id] } },
       'expo-modules-core': { Platform: { OS: build.startsWith('android') ? 'android' : 'ios' } },
       './AssetSources': {}, './AssetUris': {}, './ImageAssets': {},
       './LocalAssets': { getLocalAssetUri: () => null },

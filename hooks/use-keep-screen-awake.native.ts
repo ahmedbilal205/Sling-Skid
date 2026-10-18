@@ -7,7 +7,7 @@ export function useKeepScreenAwake() {
   useEffect(() => {
     let currentTag: string | null = null, generation = 0;
     const release = (tag: string) => { void deactivateKeepAwake(tag).catch(() => {}); };
-    const sync = (state: string) => {
+    const sync = (state: typeof AppState.currentState) => {
       if (currentTag) release(currentTag);
       currentTag = null;
       if (state !== 'active') return;

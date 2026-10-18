@@ -1,6 +1,6 @@
 # Sling Skid Project Guide
 
-Contributor handoff updated September 20, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
+Contributor handoff updated October 18, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
 
 ## What the game is
 
@@ -14,7 +14,7 @@ The current direction is mobile-first portrait play, with landscape web support,
 
 ## Entry points and commands
 
-Unless a repository-root path is given, component paths below are relative to `components/sling-skid/`. Start with [README.md](README.md) for setup and controls. Dependency versions and scripts are defined in [package.json](package.json); the current stack uses Expo SDK 57, React Native 0.86.3, React 19.2.3, and Three 0.186.
+Unless a repository-root path is given, component paths below are relative to `components/sling-skid/`. Start with [README.md](README.md) for setup and controls. Dependency versions and scripts are defined in [package.json](package.json); the current stack uses Expo SDK 58, React Native 0.88.0, React 19.3.0, and Three 0.186.1.
 
 - `app/index.tsx` mounts the platform-specific `SlingSkidGame`.
 - `SlingSkidGame.web.tsx` owns the browser canvas, pointer capture, keyboard controls, and browser lifecycle events.
@@ -39,9 +39,9 @@ For subsequent JavaScript-only work with an installed development build, run `np
 
 `android/`, `ios/`, `.expo/`, and `dist/` are ignored/generated directories. Keep native configuration changes in `app.json` or config plugins so they survive regeneration. The unused `expo-three` dependency was removed; rendering uses the existing WebGPU bridge directly.
 
-Native dependencies follow Expo SDK 57’s supported set: Reanimated 4.5.1, Worklets 0.10.1, Gesture Handler 2.32, Screens 4.26, and Safe Area Context 5.7. The native bridge is now `react-native-webgpu` 0.10.0. Router imports use `expo-router/react-navigation` and `expo-router/js-tabs`; direct React Navigation dependencies were removed as required by Router 56+. React Native’s removed `absoluteFillObject` was replaced with `absoluteFill`, unspecified color schemes use the light palette, and icon mappings retain only string SF Symbol names.
+Native dependencies follow Expo SDK 58’s supported set: Reanimated 4.7.1, Worklets 0.13.0, Gesture Handler 3.3, Screens 4.30, and Safe Area Context 5.10.1. The native bridge is `react-native-webgpu` 0.16.1, with its Expo config plugin enabled. React Three Fiber is 9.8.2. Router imports use `expo-router/react-navigation` and `expo-router/js-tabs`; direct React Navigation dependencies were removed as required by Router 56+. React Native’s removed `absoluteFillObject` was replaced with `absoluteFill`, unspecified color schemes use the light palette, and icon mappings retain only string SF Symbol names.
 
-WebGPU 0.10 uses `AHardwareBuffer` APIs introduced in Android 8.0, so `expo-build-properties` sets `android.minSdkVersion` to 26 in app.json. Node.js 22.13+ and Java 17 are required for the Android toolchain; native iOS builds require Xcode 26.4+ and target iOS 16.4+. TypeScript remains on 6.0.3 and ESLint on 9.39.5 to satisfy the current Expo lint plugins. WebGPU globals are explicit through `@webgpu/types` and `types/webgpu.d.ts`. Rendering tests use Three 0.186’s sampler binding API and snapshot GPU descriptors during each call because Three resets them afterward. Components that mutate Three-owned GPU objects have a local compiler opt-out and a documented immutability-rule exception; the rest of the Expo lint rules stay enabled. Animated values use lazy state initialization, frame callbacks receive committed hook callbacks, and browser hydration uses `useSyncExternalStore`.
+WebGPU uses `AHardwareBuffer` APIs introduced in Android 8.0, so `expo-build-properties` sets `android.minSdkVersion` to 26 in app.json. The WebGPU config plugin also enforces this minimum and disables Metal API Validation for iOS simulator debug builds. Node.js 22.13+, Java 17, and Android compile SDK 37 are required for the Android toolchain; native iOS builds require Xcode 26.4+ and target iOS 16.4+. TypeScript remains on 6.0.3 and ESLint on 9.39.5 to satisfy the current Expo lint plugins. WebGPU globals are explicit through `@webgpu/types` and `types/webgpu.d.ts`. Rendering tests use Three 0.186’s sampler binding API and snapshot GPU descriptors during each call because Three resets them afterward. Components that mutate Three-owned GPU objects have a local compiler opt-out and a documented immutability-rule exception; the rest of the Expo lint rules stay enabled. Animated values use lazy state initialization, frame callbacks receive committed hook callbacks, and browser hydration uses `useSyncExternalStore`.
 
 ### Where to make changes
 
@@ -266,6 +266,12 @@ adb logcat -s ReactNativeJS
 Check whether memory plateaus after warmup. Distinguish a low-memory kill / allocation failure from a native GPU-driver fault or JavaScript exception using that device's records. The older September 12 Adreno/Vulkan null-pointer crash found in S23+ history is separate evidence and is not a diagnosis of the A51 report. Release-build testing on the A51 remains necessary.
 
 ## Verification
+
+### Expo SDK 58 dependency upgrade — October 18, 2026
+
+Updated Expo to 58.0.14 and its supported native dependency set, including React Native 0.88.0, React 19.3.0, Worklets 0.13.0 and Reanimated 4.7.1. WebGPU is 0.16.1 with its config plugin enabled; Three, React Three Fiber, React types and WebGPU types also use their latest compatible stable releases. ESLint 9.39.5 and TypeScript 6.0.3 remain because Expo's lint plugins do not support ESLint 10 or TypeScript 7. The keep-awake hook accepts React Native's nullable initial app state, and the real Expo Asset regression now supplies React Native's public AssetRegistry export.
+
+A clean lockfile installation, dependency rebuild, full npm dependency tree, Expo version check, all **96 tests**, TypeScript, lint and **web/Android/iOS production exports** passed. Native projects were regenerated, and the **Android arm64 debug APK** built successfully with all 349 tasks executed. Expo Doctor passed 19 of 20 checks; the remaining check reports missing CocoaPods, and Xcode is unavailable, so native iOS compilation remains unverified. No Android device is attached for a runtime smoke check, and no browser automation surface is available for this session. Compatible audit fixes removed the critical finding; npm still reports 29 affected dependency entries (21 high, eight moderate) from upstream `braces`, `node-forge` and `uuid` advisories, with no compatible automated fixes. No forced downgrades or peer-dependency bypasses were added.
 
 ### Uncapped speed progression — September 20, 2026
 

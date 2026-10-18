@@ -2,7 +2,7 @@
 
 A one-touch arcade driving game set in a miniature countryside. Hold to hook an anchor and swing around a bend; release to launch straight ahead. The car does not steer itself. Aim a clean exit to earn a short slingshot burst. A wheel crossing the asphalt edge ends the run.
 
-Built with Expo SDK 57, React Native, React Three Fiber, Three/WebGPU, and Zustand. Native rendering uses `react-native-webgpu`.
+Built with Expo SDK 58, React Native, React Three Fiber, Three/WebGPU, and Zustand. Native rendering uses `react-native-webgpu`.
 
 ## Run
 
@@ -17,9 +17,9 @@ npm run web
 
 Native requires a development build; Expo Go does not include the WebGPU bridge. Rebuild the native app after installing or updating native dependencies, including `expo-audio`. Web requires a WebGPU-capable browser such as Chrome or Edge.
 
-Use Node.js 22.13+ (or a supported newer LTS), Java 17 for Android, and Xcode 26.4+ with CocoaPods 1.15.2+ for iOS. SDK 57 targets React Native 0.86.3 and React 19.2.3. Native libraries follow Expo’s SDK 57 compatibility set; Three 0.186, React Three Fiber 9.7, WebGPU 0.10, and Zustand 5 use their latest compatible stable releases. TypeScript stays on 6.0 and ESLint on 9 because the current Expo lint plugins do not support TypeScript 7 or ESLint 10.
+Use Node.js 22.13+ (or a supported newer LTS), Java 17 for Android, and Xcode 26.4+ with CocoaPods 1.15.2+ for iOS. SDK 58 targets React Native 0.88.0 and React 19.3.0. Native libraries follow Expo’s SDK 58 compatibility set, including Reanimated 4.7.1 and Worklets 0.13.0. Rendering uses Three 0.186.1, React Three Fiber 9.8.2, and WebGPU 0.16.1. TypeScript stays on 6.0 and ESLint on 9 because the current Expo lint plugins do not support TypeScript 7 or ESLint 10.
 
-Use `npx expo install <package>` for Expo-managed native dependencies and `npx expo install --check` to verify the set. After an SDK upgrade, regenerate the native projects with `npx expo prebuild --no-install`, then rebuild. The current native dependencies require Android 8.0 (API 26) or later and iOS 16.4 or later; Android’s minimum is persisted through the `expo-build-properties` plugin.
+Use `npx expo install <package>` for Expo-managed native dependencies and `npx expo install --check` to verify the set. After an SDK upgrade, regenerate the native projects with `npx expo prebuild --no-install`, then rebuild. The current native dependencies require Android 8.0 (API 26) or later and iOS 16.4 or later. The `react-native-webgpu` config plugin preserves Android’s minimum and disables Metal API Validation in iOS debug schemes for simulator compatibility; `expo-build-properties` also pins the Android minimum. Android builds use compile SDK 37.
 
 ## Controls
 

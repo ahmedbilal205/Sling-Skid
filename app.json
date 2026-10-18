@@ -30,6 +30,7 @@
     },
     "plugins": [
       "expo-router",
+      "react-native-webgpu",
       [
         "expo-build-properties",
         {
