@@ -49,3 +49,6 @@ app-example
 
 # Local audio downloads, tools, comparison renders and exports
 /work/
+
+# Local planning notes
+/nextplan.md

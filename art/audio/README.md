@@ -52,12 +52,14 @@ Six logical groups route music, engine/road, tires, sling/feedback, crash, and U
 
 A crash fades the existing tire/engine layers over 240/180 ms and plays its compact hit/rattle. Music receives a contextual 0–4 dB dip, 100 ms hold and 350 ms recovery. An existing skid reduction recovers smoothly; there is no forced silence or restart. Results ease to a quieter music level.
 
-Tempo follows sustained `paceSpeed`, independently of temporary burst acceleration: engine initial-to-maximum pace maps linearly to **110–124 BPM**, with two-second exponential smoothing and a maximum two BPM/second change. Crash holds tempo; menu/results/retry ease toward their target. Pause/background freezes transport and tempo. Music position survives retry.
+Tempo follows sustained `paceSpeed`, independently of temporary burst acceleration: the initial pace through the separate `AUDIO_REFERENCE_SPEED` of 32 m/s maps linearly to **110–124 BPM**, with two-second exponential smoothing and a maximum two BPM/second change. Music remains bounded at 124 BPM while gameplay pace can continue above the old ceiling. Crash holds tempo; menu/results/retry ease toward their target. Pause/background freezes transport and tempo. Music position survives retry.
 
 ## Playback and lifecycle
 
 - Web effects use decoded Web Audio buffers. Music uses exactly two reusable `HTMLAudioElement` players with `preservesPitch=true`, connected to the Web Audio music group. Their source positions determine phrase transitions; both receive the same playback rate. Every `play()` promise is caught and stale requests are invalidated.
 - Native uses reusable expo-audio players with `shouldCorrectPitch=true` for music only. Source-time transition seeks compensate asynchronous seek delay, remain silent while pending, and are invalidated on pause/mute/disposal.
+- On Android, a completed ExoPlayer retains its playback intent. Always pause and mute before rewinding a finished cue; otherwise seeking to zero automatically repeats it. Stop/mute also runs while players are buffering. Music handover accepts an exhausted outgoing player even though Android's `isLoaded` getter becomes false at EOF. Already-downloaded local assets load directly without a second asynchronous replacement.
+- Native game audio follows media volume and the game's mute, including when the phone's ringtone mode is silent/vibrate (`playsInSilentMode: true`). No microphone permission is used.
 - Group gains use Web Audio gain nodes or native player-volume multiplication. Backend `master()` is literal; do not multiply by a second fixed ceiling.
 - Six effect voices, eight possible mechanical/environment loops and two music players bound resources. Failed clips are isolated. Effects older than 160 ms are discarded rather than queued late; native one-shot seeks have an 80 ms request cutoff.
 - First browser playback needs a real user gesture. Pause, mute, background, retry and disposal cancel pending effects. Haptics keep their independent setting.

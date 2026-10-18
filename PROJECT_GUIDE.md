@@ -1,6 +1,6 @@
 # Sling Skid Project Guide
 
-Contributor handoff updated September 19, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
+Contributor handoff updated September 20, 2026. This describes the implemented core overhaul; the verification and remaining-work sections distinguish completed checks from device playtesting still needed.
 
 ## What the game is
 
@@ -98,7 +98,7 @@ Use `runId` to clear visual pools, input ownership, and pending audio on a new r
 
 The simulation integrates world position and heading. With no active held tether, angular velocity is zero: approaching a curve does not turn the car, and straights do not recenter it. Release removes turning force immediately even while the visual tension fades. Pace accelerates independently of steering.
 
-While held, the anchor applies a centripetal turn rate based on speed and actual distance to the anchor. Radial damping aligns motion around that anchor only while held; it does not use the road centerline or exit tangent to steer. Grip builds from an immediate initial response to full tension. Angular-rate and lateral-acceleration caps bound handling. Tight bends require more turning force and more precise release timing; broad bends provide a wider timing margin.
+While held, the anchor applies a centripetal turn rate based on speed and actual distance to the anchor. Radial damping aligns motion around that anchor only while held; it does not use the road centerline or exit tangent to steer. Grip builds from an immediate initial response to full tension. Angular-rate and lateral-acceleration caps bound handling. Above the former 32 m/s pace ceiling, these limits scale with speed and speed squared respectively, preserving the achievable turning radius as pace increases. Tight bends need more turning force; broad bends have a wider angular alignment interval, but their short sweep can still make overholding difficult to avoid. Bend labels describe shape, not a guaranteed difficulty ranking.
 
 Road progress and lateral offset are measurements projected from the world position with `projectRoadDistance()`. Crossing a segment's exit plane advances the segment; wheel checks run before any completion reward. Do not reconstruct car position from `pathS` and lateral offset: that would reintroduce automatic turning.
 
@@ -124,7 +124,7 @@ Slingshot:
 3. Exit on-road within 12 degrees of the exit tangent.
 4. Earn 50 times the current multiplier and an 8% pace burst for 0.6 seconds, tapering during the last 0.15 seconds. Entering the next approach cancels any remaining burst.
 
-Shared gameplay and camera tuning lives in `store/constants.ts`. Road dimensions are meters, speed is meters per second, time is simulation seconds, and angles are radians; the speedometer converts to km/h. The common wheel contact footprint is 1.44 meters wide by 2.04 meters long. Starting pace is 14 m/s, increasing by 0.22 m/s each second up to 32 m/s before burst effects. The opening straight is 28 meters, keeping retries brisk.
+Shared gameplay and camera tuning lives in `store/constants.ts`; `store/speedProgression.ts` defines the time/distance curve. Road dimensions are meters, speed is meters per second, time is simulation seconds, and angles are radians; the speedometer converts to km/h. The common wheel contact footprint is 1.44 meters wide by 2.04 meters long. Starting pace remains 14 m/s (50.4 km/h), rising linearly through 74 km/h at 15 seconds, 98 at 60 seconds, and 115 at 82 seconds of active play. After 82 seconds there is no speed ceiling: pace in km/h is `115 + 60 * log(1 + (t - 82) / 120)`. Acceleration begins at 0.5 km/h per second and halves over the next two minutes, then continues declining while speed grows. Approximate pace is 132 km/h at two minutes, 177 at five minutes, and 215 at ten minutes. Pauses/countdowns freeze progression, retry resets it, and bursts remain a separate temporary multiplier. The opening straight is 28 meters, keeping retries brisk.
 
 The release window still covers the last 20% of an arc. `releaseReady` is a separate presentation cue: heading is within three degrees of the exit tangent while inside that window. It turns the prompt/preview cyan and is published immediately. This cue does not steer the car or change the 12-degree burst eligibility rule.
 
@@ -134,7 +134,7 @@ Some implementation values remain local: turn radius/sweep ranges are in `trackG
 
 `track/trackGenerator.ts` generates stable-ID straight and arc segments with absolute `startS` distances. `store/random.ts` supplies a per-segment seeded stream. Decorative randomness uses a separate seed and cannot change the course.
 
-Courses use seeded, shuffled three-turn groups containing one light bend, one sweeper, and one sharp bend. This mix applies from the first turn through maximum speed; there is no progression from only gentle turns to only tight ones. Random direction choices permit both alternating and same-direction combinations, subject to forward-heading safety limits. Expected speed derives from planned route distance, making generation independent of rendering and player drift.
+Courses use seeded, shuffled three-turn groups containing one light bend, one sweeper, and one sharp bend. This mix applies throughout the run; there is no progression from only gentle turns to only tight ones. Random direction choices permit both alternating and same-direction combinations, subject to forward-heading safety limits. Expected speed derives from planned route distance by inverting the integral of the shared pace curve, making generation independent of rendering and player drift. Approach spacing continues growing beyond the former speed ceiling. Changed spacing changes seeded road coordinates, so compare courses using both seed and code revision.
 
 `BEND_PROFILES` defines starting ranges: light radius 44–56 m and sweep 0.4–0.62 rad; sweeper 32–40 m and 0.75–1.1 rad; sharp 20–26 m and 1.05–1.65 rad. Sweeps are limited to keep headings within ±1.1 rad; validation retries may slightly increase radius. Recovery straights vary in length, with extra room after sharp bends. Rising pace increases pressure while the range of turn shapes stays mixed.
 
@@ -205,7 +205,7 @@ The 29-clip bank contains downloaded recordings and **Breath by Holizna** (CC0),
 
 Six logical groups keep music, engine/road, tires, sling/feedback, crash and UI independent. Sustained skid lowers music by up to 9 dB; timing cues briefly make room in music/tires. The strongest request per group wins. Fixed calibrated master gain replaces amplitude-sum volume riding. Crashes carry the incoming tire/engine sounds into a short fade and add a body hit/rattle, with only a contextual 0–4 dB music dip. Music is never forcibly cut for impact.
 
-Music tempo maps `paceSpeed` from the engine's initial/maximum constants to 110–124 BPM, using two-second smoothing and a 2 BPM/s change limit. Bursts do not jerk the tempo. Crash holds tempo, results ease toward 110, retries preserve phrase position and ease toward the new pace, and pause/background freezes playback. Native reuses expo-audio players with pitch correction for music. Web effects use decoded Web Audio buffers; two music-only media players use `preservesPitch` and feed the music gain group. Explicit phrase boundaries and an outgoing tail preserve complete bars at every tempo. Lifecycle tokens guard seeks/play promises; native music transitions compensate seek latency.
+Music tempo maps `paceSpeed` from the initial speed to the separate `AUDIO_REFERENCE_SPEED` of 32 m/s onto 110–124 BPM, using two-second smoothing and a 2 BPM/s change limit. Music/engine audio normalization remains capped independently of the now-uncapped gameplay speed. Bursts do not jerk the tempo. Crash holds tempo, results ease toward 110, retries preserve phrase position and ease toward the new pace, and pause/background freezes playback. Native reuses expo-audio players with pitch correction for music. Web effects use decoded Web Audio buffers; two music-only media players use `preservesPitch` and feed the music gain group. Explicit phrase boundaries and an outgoing tail preserve complete bars at every tempo. Lifecycle tokens guard seeks/play promises; native music transitions compensate seek latency.
 
 Run, pause, mute, background and disposal cancel pending effects. Late events are discarded; charge/alignment remain deduplicated per run/turn; six effect voices and reusable music players bound resources. Audio mixing updates up to 30 Hz; backends maintain music transitions separately. First browser playback requires a real gesture. Haptics retain their independent setting.
 
@@ -266,6 +266,16 @@ adb logcat -s ReactNativeJS
 Check whether memory plateaus after warmup. Distinguish a low-memory kill / allocation failure from a native GPU-driver fault or JavaScript exception using that device's records. The older September 12 Adreno/Vulkan null-pointer crash found in S23+ history is separate evidence and is not a diagnosis of the A51 report. Release-build testing on the A51 remains necessary.
 
 ## Verification
+
+### Uncapped speed progression — September 20, 2026
+
+Added five regressions covering linear milestones, continued speed growth with decreasing acceleration, matching distance-based road planning, 30/60/120 FPS timing with pause/retry/burst isolation, and achievable sharp-turn curvature above the former ceiling. The deliberate input driver completes 150 seconds on 100 seeds under the new progression. The long resource test holds elapsed time at the 82-second pace after warmup and runs for at least 30 minutes / 650 turns, separating bounded resource checks from the simple driver's eventual high-speed timing failures. It does not establish human survival at late-run speeds. All **96 tests**, TypeScript, lint and **web/Android/iOS production exports** pass, and the arm64 Android release APK builds successfully. A real-UI seed-42 browser replay continued beyond 105 seconds / 39 turns, with the speedometer observed at 127 km/h, 29 loaded audio assets, zero audio failures and no browser errors; it was then paused and the temporary tab closed. The updated release was installed successfully over the existing game on the connected Galaxy A51 (SM-A515F), preserving app data. The new curve's touch-device feel still needs human playtesting.
+
+### Android audio playback repair — September 20, 2026
+
+The connected Galaxy S23+ (SM-S916U) release app showed repeated short-effect playback in native logs. The captured app log contained 1,525 AudioTrack stops: effects were being rewound at EOF without pausing, so ExoPlayer's retained `playWhenReady` restarted them indefinitely while the JavaScript voice was marked inactive. Native cue priming now pauses and mutes before seeking. Music also recovers when its outgoing player reaches EOF (`isLoaded` is false in Android's ended state); pause/mute reaches buffering players; game media audio works in silent/vibrate ringtone mode. Removed a redundant asynchronous source replacement after assets were already downloaded.
+
+Four Android-state regressions fail against the previous implementation and pass with the fix. All **91 tests**, TypeScript, lint and **web/Android/iOS production exports** pass. An **arm64 Android release APK** built successfully and was installed over the existing app on the connected S23+ without clearing its data. The first minute of post-install app logs showed 15 AudioTrack stops with no repeated track IDs and no playback failures. After playing a run on the phone, the user confirmed **“Sounds fixed”** for the repeating/overlapping audio. This confirms the reported Android playback repair; a full ten-minute listening/latency assessment and iOS device listening remain separate checks. The regression player models ExoPlayer's retained playback intent, ended readiness and buffering, which the earlier native test doubles omitted.
 
 ### Expressive skid / adaptive soundtrack redesign — September 19, 2026
 

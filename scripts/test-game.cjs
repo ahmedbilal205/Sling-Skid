@@ -21,6 +21,7 @@ const { GameEngine, gradeTurn, emptySwing } = load(root + 'store/gameEngine.ts')
 const track = load(root + 'track/trackGenerator.ts');
 const math = load(root + 'track/roadMath.ts');
 const C = load(root + 'store/constants.ts');
+const pace = load(root + 'store/speedProgression.ts');
 
 function control(game) {
   const s = game.state;
@@ -137,13 +138,89 @@ test('sharp bends need more turning force while light bends give a wider release
   assert.equal(aimed.state.swing.releaseReady, true);
 });
 
-test('deliberate attachment and aimed releases sustain 100 varied courses through maximum pace', () => {
+test('deliberate attachment and aimed releases sustain 100 varied courses beyond the old speed cap', () => {
   for (let seed = 0; seed < 100; seed++) {
     const game = new GameEngine(); game.start(seed);
     for (let i = 0; i < 60 * 150 && game.state.phase === 'playing'; i++) { control(game); game.step(); }
     assert.equal(game.state.phase, 'playing', `seed ${seed}, turn ${game.state.turnsCompleted}`);
-    assert.equal(game.state.paceSpeed, C.MAX_SPEED);
+    assert.ok(Math.abs(game.state.paceSpeed - pace.paceAtTime(150)) < 1e-8);
     assert.ok(game.state.turnsCompleted >= 40); assert.ok(game.state.slingshots > 0);
+  }
+});
+
+test('pace reaches the requested milestones with linear increases between them', () => {
+  const milestones = [[0, 50.4], [15, 74], [60, 98], [82, 115]];
+  for (const [seconds, speed] of milestones) assert.ok(Math.abs(pace.paceAtTime(seconds) * 3.6 - speed) < 1e-9);
+  for (let i = 1; i < milestones.length; i++) {
+    const [start, from] = milestones[i - 1], [end, to] = milestones[i];
+    for (const fraction of [.25, .5, .75]) {
+      assert.ok(Math.abs(pace.paceAtTime(start + (end - start) * fraction) * 3.6 - (from + (to - from) * fraction)) < 1e-9);
+    }
+    assert.ok(pace.paceAtTime(end - 1e-6) < pace.paceAtTime(end));
+    assert.ok(pace.paceAtTime(end + 1e-6) > pace.paceAtTime(end));
+  }
+});
+
+test('uncapped late-run pace keeps increasing while its acceleration gradually decreases', () => {
+  let previousRate = Infinity;
+  for (const seconds of [82, 112, 142, 202, 300, 600, 3600, 86400]) {
+    const rate = (pace.paceAtTime(seconds + .01) - pace.paceAtTime(seconds)) * 3.6 / .01;
+    assert.ok(rate > 0 && rate < previousRate);
+    previousRate = rate;
+  }
+  assert.ok(Math.abs((pace.paceAtTime(82.01) - pace.paceAtTime(82)) * 360 - .5) < .001);
+  assert.ok(Math.abs((pace.paceAtTime(202.01) - pace.paceAtTime(202)) * 360 - .25) < .001);
+  assert.ok(pace.paceAtTime(600) * 3.6 > 200);
+});
+
+test('road approach spacing follows the same uncapped pace curve at planned distance', () => {
+  for (const seconds of [0, 15, 60, 82, 150, 300, 600, 3600]) {
+    const distance = pace.paceDistanceAtTime(seconds);
+    assert.ok(Math.abs(track.expectedPaceAtS(distance) - pace.paceAtTime(seconds)) < 1e-8);
+    const readableLength = track.minimumApproachLength(distance) - C.ARC_CONTROL_LEAD;
+    assert.ok(readableLength >= pace.paceAtTime(seconds) * (1 + C.BURST_SPEED_RATIO) * C.MIN_APPROACH_SECONDS);
+    const derivative = (pace.paceDistanceAtTime(seconds + .0001) - distance) / .0001;
+    assert.ok(Math.abs(derivative - pace.paceAtTime(seconds)) < .0001);
+  }
+  assert.ok(track.minimumApproachLength(50000) > track.minimumApproachLength(5000));
+});
+
+test('runtime pace milestones agree at 30/60/120 FPS and pause/retry cannot advance pace', () => {
+  for (const fps of [30, 60, 120]) {
+    const game = new GameEngine(); game.start(42);
+    game.state.segments = track.extendTrack([track.createStraight({ x: 0, z: 0 }, 0, 100000)], 15, 0, 42);
+    for (let frame = 1; frame <= fps * 150; frame++) {
+      game.advance(1 / fps);
+      if ([15, 60, 82, 150].includes(frame / fps)) {
+        assert.equal(game.state.phase, 'playing');
+        assert.ok(Math.abs(game.state.paceSpeed - pace.paceAtTime(frame / fps)) < 1e-8);
+      }
+    }
+    const beforePause = game.state.paceSpeed, elapsed = game.state.elapsed;
+    game.pause(); for (let frame = 0; frame < fps * 3; frame++) game.advance(1 / fps);
+    assert.equal(game.state.paceSpeed, beforePause); assert.equal(game.state.elapsed, elapsed);
+    game.resume(); for (let frame = 0; frame < fps * C.RESUME_SECONDS; frame++) game.advance(1 / fps);
+    assert.equal(game.state.paceSpeed, beforePause); assert.equal(game.state.elapsed, elapsed);
+    game.state.burstRemaining = .5; game.advance(1 / 30);
+    assert.ok(game.state.speed > game.state.paceSpeed);
+    assert.ok(Math.abs(game.state.paceSpeed - pace.paceAtTime(elapsed + 1 / 30)) < 1e-8);
+    game.start(42); assert.equal(game.state.paceSpeed, C.INITIAL_SPEED); assert.equal(game.state.elapsed, 0);
+  }
+});
+
+test('held anchors can still follow tight bends above the former speed ceiling', () => {
+  for (const seconds of [150, 300, 600, 1800]) for (const direction of [-1, 1]) {
+    const game = nearExit({ progress: .5, radius: 20, sweep: 1.2, direction });
+    game.state.elapsed = seconds;
+    game.state.speed = game.state.paceSpeed = pace.paceAtTime(seconds);
+    game.state.swing.tension = 1;
+    game.step();
+    assert.equal(game.state.phase, 'playing');
+    assert.ok(Math.abs(game.state.turnRate - direction * game.state.speed / 20) < 1e-9,
+      'the steering ceiling must not force a correctly aligned car outside a bend');
+    const heading = game.state.heading;
+    game.release(); game.step();
+    assert.equal(game.state.turnRate, 0); assert.equal(game.state.heading, heading);
   }
 });
 
@@ -426,11 +503,14 @@ test('bursts terminate on approach and pruning never loses an active anchor or s
   assert.ok(sawPruning); assert.ok(completed > 5);
 });
 
-test('a 30-minute run and retries retain bounded track data and event history', () => {
+test('at least 30 minutes / 650 turns of reference-pace streaming and retries retain bounded data', () => {
   const game = new GameEngine(42); game.start(42);
-  for (let i = 0; i < 60 * 60 * 30; i++) {
+  for (let i = 0; i < 60 * 60 * 30 || game.state.turnsCompleted < 650; i++) {
+    // Isolate resource lifetime from the simple test driver's high-speed timing
+    // limits. Real progression is covered by the milestone and 100-course tests.
+    game.state.elapsed = Math.min(game.state.elapsed, 82);
     control(game); game.step();
-    assert.equal(game.state.phase, 'playing');
+    assert.equal(game.state.phase, 'playing', `time ${game.state.elapsed}, speed ${game.state.speed * 3.6}, turn ${game.state.turnsCompleted}`);
     assert.ok(game.state.segments.length <= C.SEGMENT_BUFFER_AHEAD + C.SEGMENT_CULL_BEHIND + 3);
     assert.ok(game.state.events.length <= 32);
   }

@@ -43,7 +43,10 @@ export function createAudioBackend(): AudioBackend {
     }
   }
   function prime(entry: Entry, position = 0) {
-    const token = ++entry.token; entry.ready = false; entry.pending = true;
+    // ExoPlayer keeps playWhenReady at EOF. Seeking without pausing would
+    // immediately replay the cue, even though our voice is marked inactive.
+    stop(entry); volume(entry, 0);
+    const token = entry.token; entry.ready = false; entry.pending = true;
     void Promise.resolve().then(() => {
       if (!disposed && entry.token === token) return entry.player.seekTo(position);
     }).then(() => {
@@ -101,15 +104,25 @@ export function createAudioBackend(): AudioBackend {
   }
   function syncMusic() {
     const a = bank.get(`music${musicIndex}`), b = bank.get(`music${1 - musicIndex}`);
-    if (!a?.player.isLoaded || !b?.player.isLoaded) return;
+    if (!a || !b) return;
     const { gain, bpm, running } = musicState;
+    // Stop commands must reach buffering/ended players too: readiness is only
+    // a condition for starting, never for canceling pending playback.
+    if (!running) {
+      for (const entry of [a, b]) {
+        if (entry.active || entry.pending) stop(entry);
+        volume(entry, 0);
+      }
+      return;
+    }
+    // Android's isLoaded getter is false at STATE_ENDED. An exhausted outgoing
+    // phrase still needs to hand over to the standby player after a late tick.
+    const available = (entry: Entry) => entry.player.isLoaded
+      || entry.player.currentTime >= AUDIO_MUSIC.loopEnd;
+    if (!available(a) || !available(b)) return;
     const rate = Math.max(.5, Math.min(2, bpm / AUDIO_MUSIC.baseBpm));
     for (const entry of [a, b]) if (Math.abs(rate - entry.rate) > .0001) {
       entry.player.setPlaybackRate(rate, 'high'); entry.rate = rate;
-    }
-    if (!running) {
-      for (const entry of [a, b]) if (entry.active || entry.pending) stop(entry);
-      return;
     }
     if (!crossfading && a.player.currentTime >= AUDIO_MUSIC.loopEnd) {
       volume(a, gain); transitionMusic(a, b); return;
@@ -144,14 +157,16 @@ export function createAudioBackend(): AudioBackend {
       if (preparing) return preparing;
       if (disposed) return Promise.resolve();
       preparing = (async () => {
-        await setAudioModeAsync({ playsInSilentMode: false, shouldPlayInBackground: false, allowsRecording: false,
+        await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false, allowsRecording: false,
           shouldRouteThroughEarpiece: false, interruptionMode: 'mixWithOthers' }).catch(() => {});
         await Promise.all((Object.keys(AUDIO_ASSETS) as AssetId[]).map(async id => {
           try {
             const asset = Asset.fromModule(AUDIO_ASSETS[id].source); await asset.downloadAsync();
             if (disposed) return;
             for (let i = 0; i < (id === 'music' ? 2 : 1); i++) {
-              const player = createAudioPlayer({ uri: asset.localUri ?? asset.uri }, { updateInterval: 50, downloadFirst: true });
+              // Asset.downloadAsync already resolved the local file. A second
+              // asynchronous replace creates an unnecessary loading race.
+              const player = createAudioPlayer({ uri: asset.localUri ?? asset.uri }, { updateInterval: 50 });
               player.loop = AUDIO_ASSETS[id].loop && id !== 'music'; player.volume = 0;
               player.shouldCorrectPitch = id === 'music';
               const entry: Entry = { player, token: 0, ready: true, pending: false, gain: 0, requestedGain: 0,
@@ -199,8 +214,9 @@ export function createAudioBackend(): AudioBackend {
     },
     loop(id, gain, rate, running) {
       safely(id, () => {
-        const entry = bank.get(id); if (!entry?.player.isLoaded) return;
-        if (!running) { if (entry.active) stop(entry); volume(entry, 0); return; }
+        const entry = bank.get(id); if (!entry) return;
+        if (!running) { if (entry.active || entry.pending) stop(entry); volume(entry, 0); return; }
+        if (!entry.player.isLoaded) return;
         volume(entry, gain);
         if (Math.abs(rate - entry.rate) >= .005) { entry.player.setPlaybackRate(rate); entry.rate = rate; }
         if (!entry.active) { entry.player.play(); entry.active = true; }

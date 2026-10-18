@@ -1,4 +1,5 @@
 import * as C from './constants';
+import { paceAtTime } from './speedProgression';
 import type { ArcSegment, CarPose, GameEventPayload, GameRuntimeState, GameSettings, SwingState, TurnResult } from './types';
 import { extendTrack, generateInitialTrack } from '../track/trackGenerator';
 import { clamp, isOnRoad, normalizeAngle, projectRoadDistance, segmentLength, segmentPose } from '../track/roadMath';
@@ -234,7 +235,7 @@ export class GameEngine {
     const nextArc = s.segments[s.nextArcIndex];
     if ((nextArc && nextArc.startS - s.pathS <= C.ARC_CONTROL_LEAD) || swing.engaged) s.burstRemaining = 0;
     else s.burstRemaining = Math.max(0, s.burstRemaining - dt);
-    s.paceSpeed = Math.min(C.MAX_SPEED, s.paceSpeed + C.SPEED_INCREMENT * dt);
+    s.paceSpeed = paceAtTime(s.elapsed + dt);
     const burstWeight = Math.min(1, s.burstRemaining / 0.15);
     s.speed = s.paceSpeed * (1 + C.BURST_SPEED_RATIO * burstWeight);
     s.turnRate = 0;
@@ -248,7 +249,9 @@ export class GameEngine {
       // Centripetal acceleration scales with actual anchor distance. Damping only acts while held,
       // aligning velocity around that anchor, never with the road centerline or exit tangent.
       const rate = anchor.direction * s.speed / radius + radialError * C.SLING_RADIAL_DAMPING;
-      const limit = Math.min(C.SLING_MAX_TURN_RATE, C.SLING_MAX_ACCELERATION / s.speed);
+      const handlingScale = Math.max(1, s.speed / C.SLING_REFERENCE_SPEED);
+      const limit = Math.min(C.SLING_MAX_TURN_RATE * handlingScale,
+        C.SLING_MAX_ACCELERATION * handlingScale ** 2 / s.speed);
       s.turnRate = anchor.direction * clamp(rate * anchor.direction * grip, 0, limit);
     }
     const headingChange = s.turnRate * dt;

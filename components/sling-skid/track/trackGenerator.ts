@@ -1,6 +1,7 @@
 import type { ArcSegment, StraightSegment, TrackSegment, Vec2 } from '../store/types';
-import { ARC_CONTROL_LEAD, BURST_SPEED_RATIO, INITIAL_SPEED, MAX_SPEED, MIN_APPROACH_SECONDS,
-  ROAD_WIDTH, SEGMENT_BUFFER_AHEAD, SPEED_INCREMENT } from '../store/constants';
+import { ARC_CONTROL_LEAD, BURST_SPEED_RATIO, MIN_APPROACH_SECONDS,
+  ROAD_WIDTH, SEGMENT_BUFFER_AHEAD } from '../store/constants';
+import { paceAtDistance } from '../store/speedProgression';
 import { segmentRandom } from '../store/random';
 import { distanceToSegment, sampleRoad, segmentLength } from './roadMath';
 export { isOnRoad } from './roadMath';
@@ -33,7 +34,7 @@ function cachedSamples(segment: TrackSegment) {
   return points;
 }
 export function expectedPaceAtS(distance: number) {
-  return Math.min(MAX_SPEED, Math.sqrt(INITIAL_SPEED ** 2 + 2 * SPEED_INCREMENT * distance));
+  return paceAtDistance(distance);
 }
 export function minimumApproachLength(distance: number) {
   return ARC_CONTROL_LEAD + expectedPaceAtS(distance + 100) * (1 + BURST_SPEED_RATIO) * MIN_APPROACH_SECONDS;

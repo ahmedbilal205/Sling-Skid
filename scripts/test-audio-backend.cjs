@@ -82,23 +82,38 @@ function webRig(t, options = {}) {
   return { backend, media, nodes, gains, seeks, pendingPlays, get context() { return context; } };
 }
 function nativeRig(t, options = {}) {
-  const players = [], seeks = [];
+  const players = [], seeks = [], audioModes = [];
   const backend = load('audioBackend.ts', { 'expo-audio': {
-    setAudioModeAsync: async () => {},
+    setAudioModeAsync: async mode => { audioModes.push(mode); },
     createAudioPlayer: source => {
-      const player = { uri: source.uri, isLoaded: true, currentTime: 0, duration: source.uri === 'music.m4a' ? 8.25 : 4,
-        playing: false, plays: 0, volume: 0, rates: [], released: false,
-        play() { this.playing = true; this.plays++; }, pause() { this.playing = false; }, release() { this.released = true; },
+      const listeners = new Set();
+      const player = { uri: source.uri, state: 'ready', currentTime: 0, duration: source.uri === 'music.m4a' ? 8.25 : 4,
+        playing: false, playWhenReady: false, plays: 0, volume: 0, rates: [], released: false,
+        get isLoaded() { return !options.android || this.state === 'ready'; },
+        get currentStatus() { return { isLoaded: this.state === 'ready' || this.state === 'ended',
+          playbackState: this.state, playing: this.playing, currentTime: this.currentTime }; },
+        play() { this.playWhenReady = true; this.playing = this.state === 'ready'; this.plays++; },
+        pause() { this.playWhenReady = false; this.playing = false; }, release() { this.released = true; },
         setPlaybackRate(rate, quality) { this.rates.push({ rate, quality }); },
         seekTo(position) {
-          if (options.deferSeek) return new Promise(resolve => seeks.push(() => { this.currentTime = position; resolve(); }));
-          this.currentTime = position; return Promise.resolve();
+          const seek = () => {
+            this.currentTime = position; this.state = 'ready';
+            // ExoPlayer retains playWhenReady at EOF: seeking restarts it unless paused first.
+            if (options.android) this.playing = this.playWhenReady;
+          };
+          if (options.deferSeek) return new Promise(resolve => seeks.push(() => { seek(); resolve(); }));
+          seek(); return Promise.resolve();
         },
-        addListener() { return { remove() {} }; },
+        finish() {
+          this.currentTime = this.duration; this.state = 'ended'; this.playing = false;
+          for (const listener of listeners) listener({ ...this.currentStatus, didJustFinish: true });
+        },
+        buffer() { this.state = 'buffering'; this.playing = false; },
+        addListener(name, listener) { listeners.add(listener); return { remove() { listeners.delete(listener); } }; },
       }; players.push(player); return player;
     },
   } });
-  t.after(() => backend.dispose()); return { backend, players, seeks, get music() { return players.filter(player => player.uri === 'music.m4a'); } };
+  t.after(() => backend.dispose()); return { backend, players, seeks, audioModes, get music() { return players.filter(player => player.uri === 'music.m4a'); } };
 }
 
 test('web music preserves pitch, tempo and source position through pause and crossfade', async t => {
@@ -219,4 +234,46 @@ test('master gain is literal and retained before preparation on both platforms',
   const native = nativeRig(t); native.backend.master(.5); await native.backend.prepare();
   native.backend.loop('engineLow', .4, 1, true);
   assert.equal(native.players.find(player => player.uri === 'engineLow.wav').volume, .2);
+});
+
+test('Android completed effects reset silently and replay only on a new request', async t => {
+  const rig = nativeRig(t, { android: true }), b = rig.backend; await b.prepare();
+  const effect = rig.players.find(player => player.uri === 'attach0.wav');
+  b.play('attach0', .5, 1, 'sling'); assert.equal(effect.playing, true);
+  effect.finish(); await flush();
+  assert.equal(effect.currentTime, 0, 'completed effect is prepared for its next use');
+  assert.equal(effect.playWhenReady, false, 'EOF reset must clear the native auto-resume flag');
+  assert.equal(effect.playing, false, 'seek-to-start must never loop a completed effect');
+  assert.equal(effect.volume, 0, 'completed effect remains silent while priming');
+  assert.equal(b.diagnostics().voices, 0);
+  b.play('attach0', .4, 1, 'sling'); assert.equal(effect.playing, true);
+  assert.equal(effect.plays, 2, 'only two explicit cue requests have played');
+  effect.finish(); await flush(); assert.equal(effect.playing, false);
+});
+
+test('Android music recovers when an outgoing track reaches EOF before the loop tick', async t => {
+  const rig = nativeRig(t, { android: true }), b = rig.backend; await b.prepare();
+  b.music({ gain: .3, bpm: 110, running: true });
+  rig.music[0].finish(); await flush();
+  assert.equal(rig.music[1].playing, true, 'ended isLoaded=false must not block the incoming phrase');
+  assert.ok(rig.music[1].volume > 0);
+  assert.equal(rig.music[0].playing, false);
+  assert.equal(rig.music[0].playWhenReady, false);
+  assert.equal(rig.music[0].currentTime, 0);
+});
+
+test('native game audio is independent of Android ringtone silent or vibrate mode', async t => {
+  const rig = nativeRig(t, { android: true }); await rig.backend.prepare();
+  assert.equal(rig.audioModes.at(-1).playsInSilentMode, true);
+});
+
+test('Android mute stops music and loops even while they are buffering', async t => {
+  const rig = nativeRig(t, { android: true }), b = rig.backend; await b.prepare();
+  b.music({ gain: .3, bpm: 110, running: true }); b.loop('engineLow', .4, 1, true);
+  const engine = rig.players.find(player => player.uri === 'engineLow.wav');
+  engine.buffer(); rig.music[0].buffer();
+  assert.equal(engine.isLoaded, false); assert.equal(rig.music[0].isLoaded, false);
+  b.music({ gain: 0, bpm: 110, running: false }); b.loop('engineLow', 0, 1, false);
+  assert.equal(engine.playWhenReady, false, 'buffering loop cannot revive after mute');
+  assert.equal(rig.music[0].playWhenReady, false, 'buffering music cannot revive after mute');
 });

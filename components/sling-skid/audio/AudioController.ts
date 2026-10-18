@@ -1,9 +1,9 @@
-import { INITIAL_SPEED, MAX_SPEED } from '../store/constants';
+import { INITIAL_SPEED, AUDIO_REFERENCE_SPEED } from '../store/constants';
 import { BUS_IDS, CUES, LOOP_IDS, MUSIC_BASE_BPM, type AudioBackend, type AudioBus, type AudioEvent, type AudioState, type CueId, type LoopId, type Voice } from './audioTypes';
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const dbGain = (db: number) => 10 ** (-db / 20);
 const approach = (value: number, target: number, dt: number, seconds: number) => target + (value - target) * Math.exp(-dt / seconds);
-const pace = (speed: number) => clamp((speed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED));
+const pace = (speed: number) => clamp((speed - INITIAL_SPEED) / (AUDIO_REFERENCE_SPEED - INITIAL_SPEED));
 export type TireState = 'rolling' | 'bite' | 'scrub' | 'recovery';
 /** Anchor control extends beyond bends; only the current road arc is a skid turn. */
 export function isSkidTurn(s: AudioState) {

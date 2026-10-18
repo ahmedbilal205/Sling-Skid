@@ -6,8 +6,17 @@ export const CAR_Y = ROAD_Y;
 export const WHEEL_HALF_TRACK = 0.72;
 export const WHEEL_HALF_BASE = 1.02;
 export const INITIAL_SPEED = 14;
-export const SPEED_INCREMENT = 0.22;
-export const MAX_SPEED = 32;
+export const PACE_MILESTONES = [
+  { seconds: 0, speed: INITIAL_SPEED },
+  { seconds: 15, speed: 74 / 3.6 },
+  { seconds: 60, speed: 98 / 3.6 },
+  { seconds: 82, speed: 115 / 3.6 },
+] as const;
+// After 82 seconds, add 0.5 km/h per second initially. The rate halves
+// over the next two minutes, but speed keeps growing without a ceiling.
+export const PACE_TAIL_ACCELERATION = 0.5 / 3.6;
+export const PACE_TAIL_DECAY_SECONDS = 120;
+export const AUDIO_REFERENCE_SPEED = 32;
 export const FIXED_DT = 1 / 60;
 export const MAX_SUBSTEPS = 5;
 export const ARC_CONTROL_LEAD = 6;
@@ -19,6 +28,8 @@ export const SLING_RADIAL_DAMPING = 3;
 export const SLING_INITIAL_GRIP = 0.65;
 export const SLING_MAX_TURN_RATE = 2.2;
 export const SLING_MAX_ACCELERATION = 72;
+// Preserve the existing minimum turning radius above the former pace ceiling.
+export const SLING_REFERENCE_SPEED = 32;
 export const RELEASE_AIM_ANGLE = 3 * Math.PI / 180;
 export const TENSION_RISE_RATE = 5.6;
 export const TENSION_DROP_RATE = 4.8;
