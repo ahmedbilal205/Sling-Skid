@@ -5,6 +5,7 @@ import { useGameStore } from '../store/gameStore';
 import { useThrottledGameSnapshot } from '../store/useThrottledGameSnapshot';
 import Speedometer from './Speedometer';
 import { UI, uiStyles } from './styles';
+import { playUiSound } from '../audio/gameAudio';
 export default function HUD() {
   const insets = useSafeAreaInsets();
   const phase = useGameStore(s => s.phase);
@@ -25,7 +26,7 @@ export default function HUD() {
     <View pointerEvents="box-none" style={[styles.top, { top: insets.top + 14 }]}>
       <View pointerEvents="none"><Text style={styles.label}>SCORE</Text><Text style={[styles.score, uiStyles.shadowText]}>{score.toLocaleString()}</Text><Text style={styles.distance}>{distance} m</Text></View>
       {combo > 0 && <Animated.View pointerEvents="none" style={[styles.combo, { transform: [{ scale }] }]}><Text style={styles.comboValue}>×{multiplier}</Text><Text style={styles.comboLabel}>{combo} TURN CHAIN</Text></Animated.View>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Pause game" onPress={pause} hitSlop={8} style={({ pressed }) => [styles.pause, pressed && { opacity: 0.7 }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Pause game" onPress={() => { pause(); playUiSound(); }} hitSlop={8} style={({ pressed }) => [styles.pause, pressed && { opacity: 0.7 }]}>
         <View style={styles.pauseBar} /><View style={styles.pauseBar} />
       </Pressable>
     </View>

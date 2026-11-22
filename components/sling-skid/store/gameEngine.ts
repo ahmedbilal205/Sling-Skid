@@ -1,15 +1,18 @@
 import * as C from './constants';
 import { paceAtTime } from './speedProgression';
-import type { ArcSegment, CarPose, GameEventPayload, GameRuntimeState, GameSettings, SwingState, TurnResult } from './types';
+import type { ArcSegment, CarPose, GameEventPayload, GameRuntimeState, GameSettings, LessonId, SwingState, TurnResult } from './types';
 import { extendTrack, generateInitialTrack } from '../track/trackGenerator';
-import { clamp, isOnRoad, normalizeAngle, projectRoadDistance, segmentLength, segmentPose } from '../track/roadMath';
+import { clamp, roadClearance, normalizeAngle, projectRoadDistance, segmentLength, segmentPose } from '../track/roadMath';
+import { createPracticeRoad } from '../track/practiceRoad';
+import { advanceEdgeRecovery, cancelEdgeRecovery, emptyEdgeRecovery } from './edgeRecovery';
+import { DEFAULT_SETTINGS } from './settings';
+export { DEFAULT_SETTINGS } from './settings';
 
 export function emptySwing(quality: SwingState['quality'] = 'none'): SwingState {
   return { engaged: false, anchorIndex: -1, turnId: -1, tension: 0, zoneProgress: 0, cornerProgress: 0,
     turnTime: 0, centralTime: 0, chargedTime: 0, releaseCandidate: false, releaseWindow: false, releaseReady: false,
     chargedCueSent: false, readyCueSent: false, slip: 0, radialError: 0, lineState: 'neutral', quality };
 }
-export const DEFAULT_SETTINGS: GameSettings = { sound: true, sfxVolume: 0.8, musicVolume: 0.35, haptics: true, reducedMotion: false, exitGuide: false, quality: 'auto' };
 
 export function gradeTurn(swing: SwingState, exitAngle: number): TurnResult['quality'] {
   const ratio = swing.centralTime / Math.max(swing.turnTime, 1e-6);
@@ -32,10 +35,12 @@ export class GameEngine {
   private createState(seed: number, runId: number, settings: GameSettings): GameRuntimeState {
     return {
       phase: 'playing', runId, seed: seed >>> 0, elapsed: 0,
+      mode: 'endless', practice: { lessonId: 0, successfulTurns: 0, creditedTurnId: -1, completed: false },
       carX: 0, carZ: 0, heading: 0, roadHeading: 0, turnRate: 0, velX: C.INITIAL_SPEED, velZ: 0,
       previousPose: { x: 0, z: 0, heading: 0 }, pathS: 0, lateralOffset: 0, lateralVelocity: 0,
       inputHeld: false, hasPulledIn: false, speed: C.INITIAL_SPEED, paceSpeed: C.INITIAL_SPEED,
       distance: 0, score: 0, combo: 0, multiplier: 1, turnsCompleted: 0, perfectTurns: 0,
+      goodTurns: 0, closeCalls: 0, edgeRecovery: emptyEdgeRecovery(),
       slingshots: 0, bestCombo: 0, swing: emptySwing(), segments: generateInitialTrack(seed),
       currentSegmentIndex: 0, nextArcIndex: 1, activeArcIndex: -1, activeArcZone: -1,
       burstRemaining: 0, edgeWarning: 0, crashCause: null, crashElapsed: 0, resumeCountdown: 0,
@@ -52,6 +57,12 @@ export class GameEngine {
     this.accumulator = 0;
     this.resumePhase = 'playing';
     this.emit({ type: 'start' });
+  }
+  startPractice(lessonId: LessonId = 0) {
+    this.start(7000 + lessonId);
+    this.state.mode = 'practice';
+    this.state.practice = { lessonId, successfulTurns: 0, creditedTurnId: -1, completed: false };
+    this.state.segments = createPracticeRoad(lessonId);
   }
   menu() {
     const settings = this.state.settings;
@@ -79,8 +90,14 @@ export class GameEngine {
   }
   release(allowReward = true) {
     const s = this.state;
+    if (!allowReward) cancelEdgeRecovery(s.edgeRecovery);
     if (!s.inputHeld) return;
     s.inputHeld = false;
+    // The first lesson also accepts a deliberate release just after a safe turn exit.
+    if (allowReward && s.phase === 'playing' && s.mode === 'practice' && s.practice.lessonId === 0
+      && s.swing.turnId === s.lastScoredTurnId && s.swing.chargedTime > 0 && s.practice.creditedTurnId !== s.swing.turnId) {
+      s.practice.successfulTurns++; s.practice.creditedTurnId = s.swing.turnId;
+    }
     if (s.swing.engaged) {
       s.swing.releaseCandidate = allowReward && s.phase === 'playing' && s.swing.releaseWindow
         && s.swing.chargedTime >= C.CHARGE_SECONDS;
@@ -116,6 +133,7 @@ export class GameEngine {
     s.swing.releaseWindow = false;
     s.swing.releaseReady = false;
     s.burstRemaining = 0;
+    cancelEdgeRecovery(s.edgeRecovery);
     s.crashCause = cause;
     s.crashElapsed = 0;
     this.emit({ type: 'crash', cause });
@@ -124,7 +142,7 @@ export class GameEngine {
   advance(frameDelta: number) {
     if (!Number.isFinite(frameDelta) || frameDelta <= 0) return;
     const s = this.state;
-    if (s.phase === 'menu' || s.phase === 'gameOver' || (s.phase === 'paused' && !s.resumeCountdown)) {
+    if (s.phase === 'menu' || s.phase === 'gameOver' || s.phase === 'practiceComplete' || (s.phase === 'paused' && !s.resumeCountdown)) {
       this.accumulator = 0; return;
     }
     this.accumulator += Math.min(frameDelta, C.FIXED_DT * C.MAX_SUBSTEPS);
@@ -193,6 +211,12 @@ export class GameEngine {
     s.score += points;
     s.turnsCompleted++;
     if (quality === 'perfect') s.perfectTurns++;
+    if (quality === 'good') s.goodTurns++;
+    if (s.mode === 'practice') {
+      const success = s.practice.lessonId === 0 ? !s.inputHeld && swing.turnTime > 0 && swing.chargedTime > 0
+        : s.practice.lessonId === 1 ? quality !== 'weak' : slingshot;
+      if (success) { s.practice.successfulTurns++; s.practice.creditedTurnId = arc.id; }
+    }
     s.lastScoredTurnId = arc.id;
     s.lastTurn = result;
     this.emit({ type: 'turn', result });
@@ -235,7 +259,7 @@ export class GameEngine {
     const nextArc = s.segments[s.nextArcIndex];
     if ((nextArc && nextArc.startS - s.pathS <= C.ARC_CONTROL_LEAD) || swing.engaged) s.burstRemaining = 0;
     else s.burstRemaining = Math.max(0, s.burstRemaining - dt);
-    s.paceSpeed = paceAtTime(s.elapsed + dt);
+    s.paceSpeed = s.mode === 'practice' ? C.INITIAL_SPEED : paceAtTime(s.elapsed + dt);
     const burstWeight = Math.min(1, s.burstRemaining / 0.15);
     s.speed = s.paceSpeed * (1 + C.BURST_SPEED_RATIO * burstWeight);
     s.turnRate = 0;
@@ -279,11 +303,14 @@ export class GameEngine {
     s.lateralVelocity = -s.velX * Math.sin(pose.heading) + s.velZ * Math.cos(pose.heading);
     s.elapsed += dt;
     // Fixed contact dimensions on every platform; no invisible tension-dependent grace.
+    let clearance = Infinity;
     for (const fore of [-C.WHEEL_HALF_BASE, C.WHEEL_HALF_BASE]) {
       for (const side of [-C.WHEEL_HALF_TRACK, C.WHEEL_HALF_TRACK]) {
         const point = { x: s.carX + Math.cos(s.heading) * fore - Math.sin(s.heading) * side,
           z: s.carZ + Math.sin(s.heading) * fore + Math.cos(s.heading) * side };
-        if (!isOnRoad(point, s.segments, s.currentSegmentIndex, C.ROAD_HALF_WIDTH)) {
+        const wheelClearance = roadClearance(point, s.segments, s.currentSegmentIndex, C.ROAD_HALF_WIDTH);
+        clearance = Math.min(clearance, wheelClearance);
+        if (wheelClearance < -1e-6) {
           const bend = inCorner ? segment : anchor?.type === 'arc' ? anchor : null;
           const cause = bend ? (-s.lateralOffset * bend.direction > 0 ? 'outside' : 'inside') : 'roadEdge';
           this.crash(cause);
@@ -293,6 +320,11 @@ export class GameEngine {
     }
     s.distance += s.speed * dt;
     s.score += s.speed * dt * C.SCORE_PER_METER;
+    const recoveredTurn = advanceEdgeRecovery(s.edgeRecovery, inCorner ? segment.id : null, clearance, dt);
+    if (recoveredTurn !== null) {
+      s.score += 20; s.closeCalls++;
+      this.emit({ type: 'closeCall', turnId: recoveredTurn, points: 20 });
+    }
     if (inCorner && swing.turnId === segment.id) {
       swing.turnTime += dt;
       if (Math.abs(s.lateralOffset) <= C.ROAD_HALF_WIDTH * 0.5) swing.centralTime += dt;
@@ -316,6 +348,15 @@ export class GameEngine {
     s.swing.slip = clamp(Math.abs(s.turnRate) * s.speed / 65 + Math.abs(s.lateralVelocity) / 8, 0, 1);
     s.swing.lineState = s.swing.engaged ? 'loading' : s.swing.slip > 0.2 ? 'drifting' : 'neutral';
     s.edgeWarning = clamp((Math.abs(s.lateralOffset) + C.WHEEL_HALF_TRACK - 2.8) / 1.2, 0, 1);
+    if (s.mode === 'practice') {
+      const finish = s.segments[s.segments.length - 1].startS + 14;
+      if (s.pathS >= finish) {
+        s.practice.completed = s.turnsCompleted === 2 && s.practice.successfulTurns >= (s.practice.lessonId === 2 ? 1 : 2);
+        this.release(false); s.phase = 'practiceComplete'; s.burstRemaining = 0;
+        this.emit({ type: 'practiceComplete', lessonId: s.practice.lessonId, success: s.practice.completed });
+      }
+      return;
+    }
     // One hidden segment per step bounds generation work. The rendered horizon is shorter.
     if (s.segments.length - s.currentSegmentIndex < C.SEGMENT_BUFFER_AHEAD) {
       s.segments = extendTrack(s.segments, 1, s.distance, s.seed);

@@ -1,10 +1,8 @@
 "use no memo"; // Three objects are intentionally mutated outside React render.
-/* eslint-disable react-hooks/immutability -- Three owns mutable GPU objects updated by effects and frame callbacks. */
-
 /* eslint-disable react/no-unknown-property */
 import './registerThree';
 import { memo, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
 import Car from '../car/Car';
 import ExitGuide from '../car/ExitGuide';
@@ -24,11 +22,8 @@ function GameSun() {
   const light = useRef<THREE.DirectionalLight>(null);
   const target = useMemo(() => new THREE.Object3D(), []);
   const low = useLowQuality();
-  const { gl } = useThree();
   const center = useRef({ x: Infinity, z: Infinity });
   useFrame(() => {
-    const renderer = gl as unknown as THREE.WebGPURenderer;
-    renderer.shadowMap.enabled = !low;
     if (!light.current) return;
     const s = getGameRuntimeState();
     if (Math.hypot(s.carX - center.current.x, s.carZ - center.current.z) < 1.2) return;
@@ -38,7 +33,11 @@ function GameSun() {
     light.current.target = target; target.updateMatrixWorld();
   });
   return <>
-    <directionalLight ref={light} position={[-18, 45, 24]} color="#fff0cb" intensity={2.2} castShadow={!low}
+    {/* Retain the shadow node/map across quality changes. Toggling castShadow disposes
+        a node still referenced by cached Three render objects. Low hides the shadow
+        and skips its render pass while keeping the bounded 512px allocation. */}
+    <directionalLight ref={light} position={[-18, 45, 24]} color="#fff0cb" intensity={2.2} castShadow
+      shadow-intensity={low ? 0 : 1} shadow-autoUpdate={!low} shadow-needsUpdate={false}
       shadow-mapSize-width={512} shadow-mapSize-height={512} shadow-bias={-0.0006} shadow-normalBias={0.12}
       shadow-camera-left={-30} shadow-camera-right={30} shadow-camera-top={35} shadow-camera-bottom={-30}
       shadow-camera-near={5} shadow-camera-far={100} />
@@ -46,7 +45,7 @@ function GameSun() {
   </>;
 }
 function GameScene() {
-  const exitGuide = useGameStore(s => s.settings.exitGuide);
+  const exitGuide = useGameStore(s => s.settings.exitGuide || s.mode === 'practice');
   return <>
     <color attach="background" args={[PALETTE.sky]} /><fog attach="fog" args={[PALETTE.sky, 95, 220]} />
     <hemisphereLight args={['#f5f0d1', '#738b59', 1.45]} /><ambientLight intensity={0.3} />

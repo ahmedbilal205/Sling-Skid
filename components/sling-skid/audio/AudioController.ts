@@ -33,7 +33,7 @@ export function mixTargets(s: AudioState, tireIntensity = 0, tireStress = 0): Re
     tireSqueal: skidding ? .34 * clamp((tireStress - .6) / .4) ** .9 : 0,
     tension: driving && s.swing.engaged ? .095 * s.swing.tension ** 1.6 : 0,
     road: driving ? .025 + speed * .03 : 0,
-    ambience: s.phase === 'menu' || s.phase === 'gameOver' ? .025 : 0,
+    ambience: s.phase === 'menu' || s.phase === 'gameOver' || s.phase === 'practiceComplete' ? .025 : 0,
   };
 }
 interface DuckRequest { source: CueId; db: Partial<Record<AudioBus, number>>; holdUntil: number; recovery: number; }
@@ -160,7 +160,7 @@ export class AudioController {
     this.state = s;
     if (s.runId !== this.runId) { this.reset(); this.runId = s.runId; }
     const audible = this.foreground && this.unlocked && s.settings.sound;
-    const effectsAudible = audible && s.settings.sfxVolume > 0;
+    const effectsAudible = audible && s.settings.effectsEnabled !== false && s.settings.sfxVolume > 0;
     const enteredPause = s.phase === 'paused' && this.phase !== 'paused';
     const enteredCrash = s.phase === 'crashing' && this.phase !== 'crashing';
     if (enteredPause || enteredCrash || (!audible && this.audible) || (!effectsAudible && this.effectsAudible)) this.stopEffects();
@@ -201,14 +201,16 @@ export class AudioController {
         // Tire intensity and grip envelope are already smoothed; a second fade would smear recovery.
         this.levels[id] = id.startsWith('tire') ? value : approach(this.levels[id], value, dt, .1);
       }
-      if (s.settings.sfxVolume === 0) this.levels[id] = 0;
+      if (!effectsAudible) this.levels[id] = 0;
       const rate = id.startsWith('engine') ? .94 + pace(s.speed) * .12 + (s.burstRemaining > 0 ? .04 : 0)
         : id === 'tension' ? .94 + s.swing.tension * .1 : 1;
-      this.backend.loop(id, this.levels[id], rate, s.settings.sfxVolume > 0 && (this.levels[id] > .001 || value > 0));
+      this.backend.loop(id, this.levels[id], rate, effectsAudible && (this.levels[id] > .001 || value > 0));
     }
-    const targetMusic = s.phase === 'playing' || s.phase === 'crashing' ? .55 : .31;
+    const chainLift = s.phase === 'playing' ? .04 * clamp(((s.combo ?? 0) - 3) / 5) : 0;
+    const targetMusic = s.phase === 'playing' || s.phase === 'crashing' ? .55 + chainLift : .31;
     this.musicLevel = approach(this.musicLevel, targetMusic, dt, s.phase === 'gameOver' ? .8 : .25);
-    this.backend.music({ gain: this.musicLevel * s.settings.musicVolume, bpm: this.musicBpm, running: s.settings.musicVolume > 0 });
+    this.backend.music({ gain: s.settings.musicEnabled === false ? 0 : this.musicLevel * s.settings.musicVolume,
+      bpm: this.musicBpm, running: s.settings.musicEnabled !== false && s.settings.musicVolume > 0 });
   }
   event(event: AudioEvent, state: AudioState) {
     if (event.id <= this.cursor) return false;
@@ -230,11 +232,12 @@ export class AudioController {
     if (event.type === 'burst' && state.burstRemaining <= 0) return false;
     if (event.type === 'release') return event.canceled ? false : this.cue('release', .4 + .6 * event.tension);
     if (event.type === 'crash') { this.stopEffects(); return this.cue('crash', .78 + .22 * this.tireIntensity); }
+    if (event.type === 'practiceComplete') return this.cue(event.success ? 'chapter' : 'results');
     return this.cue(event.type);
   }
   cue(id: CueId, strength = 1, allowPaused = false) {
     const s = this.state;
-    if (this.disposed || !this.foreground || !this.unlocked || !s?.settings.sound || s.settings.sfxVolume <= 0
+    if (this.disposed || !this.foreground || !this.unlocked || !s?.settings.sound || s.settings.effectsEnabled === false || s.settings.sfxVolume <= 0
       || (s.phase === 'paused' && !allowPaused)) return false;
     if (id === 'releaseReady') this.voices = this.voices.filter(v => { if (v.cue === 'charged') { v.voice.stop(); return false; } return true; });
     const def = CUES[id];
@@ -248,7 +251,8 @@ export class AudioController {
     }
     const variation = this.variants[id] ?? 0; this.variants[id] = variation + 1;
     const clip = def.clips[id === 'burst' ? (this.burstQuality === 'perfect' ? 1 : 0) : variation % def.clips.length];
-    const rate = def.clips.length > 1 && id !== 'burst' ? [1, .98, 1.02][variation % 3] : 1;
+    const mechanical = def.clips.length > 1 && id !== 'burst' ? [1, .95, 1.05][variation % 3] : 1;
+    const rate = mechanical * (id === 'perfect' || id === 'burst' ? 2 ** (Math.min(4, Math.max(0, (s.combo ?? 1) - 1)) / 12) : 1);
     // Submit group attenuation before starting the attack, including native players.
     const previousBusGains = { ...this.busGains };
     let duck: DuckRequest | undefined;

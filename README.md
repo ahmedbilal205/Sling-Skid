@@ -27,12 +27,15 @@ Use `npx expo install <package>` for Expo-managed native dependencies and `npx e
 - **Keyboard:** hold Space to turn, release Space to launch; Escape pauses/resumes.
 - **Slingshot:** build tension, aim down the exit, then release in the final part of the bend. Cyan signals exit alignment. A clean exit earns a brief speed burst and bonus points.
 - **Exit guide:** the dashed release-direction preview is off by default. Enable **Exit guide** in the pause settings for optional aiming help.
-- **Pause:** sound, separate Effects/Music levels, haptics, reduced motion, exit guide, and Auto/High/Low graphics. Sound settings and credits are also available from the start screen. Backgrounding pauses the run; resuming uses a countdown.
-- **Results:** start another random run or replay the same road.
+- **Practice:** choose **Learn to sling** for three checkpointed lessons: hold/release, accurate exits, and charged slingshots. Practice uses the same steering and road-edge collision rules at the starting pace, with the exit guide enabled. Practice never contributes to records or mastery.
+- **Pause:** sound, independent Effects/Music switches and levels, haptics, reduced motion, exit guide, and Auto/High/Low graphics. Sound settings and credits are also available from the start screen. Backgrounding pauses the run; resuming uses a countdown.
+- **Results:** retry immediately, replay the same road, or return to the menu. Score counting and reward messages never block Retry.
+- **Progress & Garage:** inspect saved personal bests and three mastery chapters; equip earned Meadow/Sunset trim or a woven cable. Cosmetics do not change handling.
+- **Close call:** recover from a sustained near-edge skim to earn 20 flat points, once per bend. All four wheels must stay on the road.
 
-There are no accounts, purchases, progression systems, or online services. Settings last for the current app session.
+Records, mastery, practice checkpoints, cosmetics, and settings save locally on the device/browser. The game has no accounts, purchases, daily challenges, daily goals, streaks, or online services. iOS respects the silent switch; Android follows media volume. System reduced motion overrides decorative animations.
 
-Light bends, sweepers, and sharp bends are shuffled throughout every run, with both alternating and same-direction combinations. Pace builds over time while turn variety remains mixed.
+Light bends, sweepers, and sharp bends are shuffled throughout every run, with both alternating and same-direction combinations. Pace builds over time while turn variety remains mixed. After every sixth bend, a longer approach provides a breather without reducing speed.
 
 ## Checks
 
@@ -42,11 +45,10 @@ npx expo-doctor@latest
 npm test
 npm run typecheck
 npm run lint
-npx expo export --platform web
-npx expo export --platform android --output-dir .expo/android-export
+npx expo export --platform all --output-dir dist
 ```
 
-The regression tests exercise seeded generation and unassisted handling across 100 seeds, deterministic simulation at different render rates, turn variety/scoring, slingshots, strict collisions, pause/resume, retries, pruning, centerline sampling, camera continuity, and native rendering compatibility. Long-run checks cover a 30-minute simulation and 2,000 road-buffer updates with complete resource teardown. A test-only driver checks that deliberate timing can sustain varied courses through maximum pace. Asset tests verify the articulated car’s footprint, pivots, tether attachment, integrated lamps, native texture orientation, and resource cleanup.
+The regression tests cover profile hydration and backup recovery, serialized saves, once-only run accounting, mastery and cosmetic eligibility, practice at 30/60/120 FPS, edge-skim recovery, independent audio switches, iOS silent mode, and haptic/feedback priorities. They also exercise seeded generation and unassisted handling across 100 seeds, deterministic simulation at different render rates, turn variety/scoring, slingshots, strict collisions, pause/resume, retries, pruning, centerline sampling, camera continuity, and native rendering compatibility. Long-run checks cover a 30-minute simulation and 2,000 road-buffer updates with complete resource teardown. A test-only driver checks that deliberate timing can sustain varied courses through maximum pace. Asset tests verify the articulated car’s footprint, pivots, tether attachment, integrated lamps, native texture orientation, and resource cleanup.
 
 Building tests cover model bounds, wall normals, 100-seed placement and tree clearance, reusable buffers, windmill pivots, frozen motion, and the full sail rotation envelope. Tree tests cover all six Blender meshes, vertex colors, ground origins, triangle budgets, placement clearance across 100 seeds, and 300 updates to persistent instance buffers with complete teardown.
 

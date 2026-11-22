@@ -59,11 +59,15 @@ Tempo follows sustained `paceSpeed`, independently of temporary burst accelerati
 - Web effects use decoded Web Audio buffers. Music uses exactly two reusable `HTMLAudioElement` players with `preservesPitch=true`, connected to the Web Audio music group. Their source positions determine phrase transitions; both receive the same playback rate. Every `play()` promise is caught and stale requests are invalidated.
 - Native uses reusable expo-audio players with `shouldCorrectPitch=true` for music only. Source-time transition seeks compensate asynchronous seek delay, remain silent while pending, and are invalidated on pause/mute/disposal.
 - On Android, a completed ExoPlayer retains its playback intent. Always pause and mute before rewinding a finished cue; otherwise seeking to zero automatically repeats it. Stop/mute also runs while players are buffering. Music handover accepts an exhausted outgoing player even though Android's `isLoaded` getter becomes false at EOF. Already-downloaded local assets load directly without a second asynchronous replacement.
-- Native game audio follows media volume and the game's mute, including when the phone's ringtone mode is silent/vibrate (`playsInSilentMode: true`). No microphone permission is used.
+- iOS respects the hardware silent switch (`playsInSilentMode: false`). Android retains media-volume playback in ringtone silent/vibrate mode (`playsInSilentMode: true`). Both obey in-game mute, and neither uses microphone permission.
 - Group gains use Web Audio gain nodes or native player-volume multiplication. Backend `master()` is literal; do not multiply by a second fixed ceiling.
 - Six effect voices, eight possible mechanical/environment loops and two music players bound resources. Failed clips are isolated. Effects older than 160 ms are discarded rather than queued late; native one-shot seeks have an 80 ms request cutoff.
 - First browser playback needs a real user gesture. Pause, mute, background, retry and disposal cancel pending effects. Haptics keep their independent setting.
-- Session settings remain `sound`, `sfxVolume` (0.8), and `musicVolume` (0.35), with volumes clamped to 0–1.
+- Local profile settings persist `sound`, independent `effectsEnabled`/`musicEnabled` switches, `sfxVolume` (0.8), and `musicVolume` (0.35). Disabling a group retains its volume; volumes remain clamped to 0–1.
+
+## Progression feedback
+
+The offline progression update reuses existing human-recorded assets: `tireGrip` for Close call, `perfect` for a personal best, `burstPerfect` for a chapter/practice completion, and `release1` for results. These are quiet playback policies over the existing licensed bank; no new composition or synthesized sample is generated. Mechanical variants now use rates 1/.95/1.05. Perfect/burst chain accents rise by at most four semitones, while charge/alignment cues stay pitch-stable. Music retains its pace-based tempo and receives only a small smoothed gain lift for a high chain; existing ducking wins over that lift. Shared feedback priority delays personal-best/chapter audio until its notice can be shown without obscuring a driving cue or turn reward. Six effect voices and retry/pause/mute cancellation still apply.
 
 ## Full-mix audition
 

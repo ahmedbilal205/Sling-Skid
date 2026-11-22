@@ -70,6 +70,7 @@ export default function SlingParticles() {
       }
     }
     if (event.type === 'burst') emit(event.x, event.z, Math.ceil(16 * n), PALETTE.cyan);
+    if (event.type === 'closeCall') emit(event.x, event.z, Math.ceil(5 * n), PALETTE.cream);
     if (event.type === 'start') emit(event.x - 1, event.z, Math.ceil(8 * n), '#cfc59a', true);
     if (event.type === 'crash') {
       emit(event.x, event.z, Math.ceil(24 * n), '#cfc59a', true);

@@ -4,6 +4,7 @@ import { createAudioBackend } from './audioBackend';
 import { AudioController } from './AudioController';
 import type { CueId } from './audioTypes';
 import type { AudioComparison } from './audioComparison';
+import { requestGameHaptic, setHapticsForeground } from './gameHaptics';
 let controller: AudioController | null = null;
 let owners = 0;
 let foreground = true;
@@ -47,10 +48,12 @@ export function handleGameAudioEvent(event: GameEvent) {
 }
 export function setGameAudioForeground(active: boolean) {
   foreground = active;
+  setHapticsForeground(active);
   if (!active) stopAudioComparison();
   controller?.setForeground(active);
 }
-export function playUiSound() { unlockGameAudio(); syncGameAudio(); (comparison?.audio ?? controller)?.cue('click', 1, true); }
+export function playUiSound() { unlockGameAudio(); syncGameAudio(); (comparison?.audio ?? controller)?.cue('click', 1, true); requestGameHaptic(1, true); }
+export function playProgressSound(cue: 'personalBest' | 'chapter' | 'results') { syncGameAudio(); controller?.cue(cue); }
 export function auditionGameSound(cue: CueId) {
   if (__DEV__) { unlockGameAudio(); syncGameAudio(); (comparison?.audio ?? controller)?.cue(cue, 1, true); }
 }

@@ -83,7 +83,7 @@ function webRig(t, options = {}) {
 }
 function nativeRig(t, options = {}) {
   const players = [], seeks = [], audioModes = [];
-  const backend = load('audioBackend.ts', { 'expo-audio': {
+  const backend = load('audioBackend.ts', { 'react-native': { Platform: { OS: options.ios ? 'ios' : 'android' } }, 'expo-audio': {
     setAudioModeAsync: async mode => { audioModes.push(mode); },
     createAudioPlayer: source => {
       const listeners = new Set();
@@ -276,4 +276,11 @@ test('Android mute stops music and loops even while they are buffering', async t
   b.music({ gain: 0, bpm: 110, running: false }); b.loop('engineLow', 0, 1, false);
   assert.equal(engine.playWhenReady, false, 'buffering loop cannot revive after mute');
   assert.equal(rig.music[0].playWhenReady, false, 'buffering music cannot revive after mute');
+});
+
+test('iOS game audio respects the hardware silent switch without enabling background or recording', async t => {
+  const rig = nativeRig(t, { ios: true }); await rig.backend.prepare();
+  assert.equal(rig.audioModes[0].playsInSilentMode, false);
+  assert.equal(rig.audioModes[0].shouldPlayInBackground, false);
+  assert.equal(rig.audioModes[0].allowsRecording, false);
 });

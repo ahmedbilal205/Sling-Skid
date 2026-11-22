@@ -1,4 +1,5 @@
 import { Asset } from 'expo-asset';
+import { Platform } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { AUDIO_ASSETS, AUDIO_MUSIC, type AssetId } from './audioAssets';
 import { BUS_IDS, LOOP_BUS, type AudioBackend, type AudioBus, type LoopId, type MusicState, type Voice } from './audioTypes';
@@ -157,7 +158,7 @@ export function createAudioBackend(): AudioBackend {
       if (preparing) return preparing;
       if (disposed) return Promise.resolve();
       preparing = (async () => {
-        await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false, allowsRecording: false,
+        await setAudioModeAsync({ playsInSilentMode: Platform.OS !== 'ios', shouldPlayInBackground: false, allowsRecording: false,
           shouldRouteThroughEarpiece: false, interruptionMode: 'mixWithOthers' }).catch(() => {});
         await Promise.all((Object.keys(AUDIO_ASSETS) as AssetId[]).map(async id => {
           try {

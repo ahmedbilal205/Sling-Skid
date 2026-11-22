@@ -13,6 +13,7 @@ function makeLoader(stubs = {}) {
     const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     new Function('require', 'module', 'exports', code)(id => {
       if (id in stubs) return stubs[id];
+      if (id === 'react-native') return { Platform: { OS: 'android' } };
       if (/\.(wav|m4a)$/.test(id)) return path.basename(id);
       return id.startsWith('.') ? load(path.resolve(path.dirname(file), id + '.ts')) : require(id);
     }, module, module.exports);
@@ -386,4 +387,35 @@ test('repeated mechanical attacks are bounded without pumping the full mix',asyn
   for(let i=0;i<20;i++)audio.cue('attach');
   assert.equal(audio.diagnostics().activeEffects,2);assert.equal(output.played.filter(v=>!v.stopped).length,2);
   assert.equal(output.masterGain,master);
+});
+
+test('effects and music switches mute independently without losing their saved volumes', async () => {
+  const { game, audio, output } = await rig();
+  game.state.settings.effectsEnabled = false; audio.update(game.state, .1);
+  assert.equal(audio.cue('attach'), false); assert.ok([...output.loops.values()].every(v => !v.running && v.gain === 0));
+  assert.equal(output.musicState.running, true); assert.equal(game.state.settings.sfxVolume, .8);
+  game.state.settings.effectsEnabled = true; game.state.settings.musicEnabled = false; audio.update(game.state, .1);
+  assert.equal(audio.cue('attach'), true); assert.equal(output.musicState.running, false); assert.equal(output.musicState.gain, 0);
+  assert.equal(game.state.settings.musicVolume, .35);
+});
+
+test('chain accent pitch rises to a cap and resets, while timing cues keep a stable pitch', async () => {
+  const { game, audio, output } = await rig();
+  const rates = [];
+  for (const combo of [1, 2, 5, 20, 0]) {
+    game.state.combo = combo; audio.update(game.state, .25); audio.cue('perfect'); rates.push(output.played.at(-1).rate);
+  }
+  assert.equal(rates[0], 1); assert.ok(rates[1] > 1); assert.equal(rates[2], rates[3]); assert.equal(rates[4], 1);
+  for (const combo of [1, 8]) {
+    game.state.combo = combo; audio.update(game.state, .25); audio.cue('releaseReady'); assert.equal(output.played.at(-1).rate, 1);
+  }
+});
+
+test('new recorded reward cues respect mute, voice limits, and retry cancellation', async () => {
+  const { game, audio, output } = await rig();
+  for (let i=0;i<20;i++) for (const cue of ['closeCall','personalBest','chapter','results']) audio.cue(cue);
+  assert.ok(audio.diagnostics().activeEffects <= 6);
+  game.start(7); audio.update(game.state); assert.ok(output.played.every(v => v.stopped));
+  game.state.settings.sound = false; audio.update(game.state);
+  assert.equal(audio.cue('chapter'), false); assert.equal(audio.cue('personalBest'), false);
 });

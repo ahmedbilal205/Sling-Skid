@@ -8,7 +8,7 @@ export const LOOP_BUS: Record<LoopId, AudioBus> = {
   engineLow: 'engine', engineMid: 'engine', engineHigh: 'engine', road: 'engine', ambience: 'engine',
   tireScrub: 'tires', tireSqueal: 'tires', tension: 'sling',
 };
-export const CUE_IDS = ['tireBite', 'tireGrip', 'attach', 'release', 'charged', 'releaseReady', 'perfect', 'burst', 'crash', 'start', 'click', 'countdown', 'go'] as const;
+export const CUE_IDS = ['tireBite', 'tireGrip', 'attach', 'release', 'charged', 'releaseReady', 'perfect', 'burst', 'crash', 'start', 'click', 'countdown', 'go', 'closeCall', 'personalBest', 'chapter', 'results'] as const;
 export type CueId = typeof CUE_IDS[number];
 export interface Clip { id: string; duration: number; }
 export interface CueDefinition { clips: readonly Clip[]; gain: number; priority: number; bus: AudioBus; }
@@ -25,7 +25,7 @@ export interface AudioBackend {
   dispose(): void;
   diagnostics(): { loaded: number; failed: number; voices: number; loops: number };
 }
-export type AudioState = Pick<GameRuntimeState, 'phase' | 'runId' | 'elapsed' | 'speed' | 'paceSpeed' | 'turnRate' | 'lateralVelocity' | 'swing' | 'segments' | 'currentSegmentIndex' | 'edgeWarning' | 'burstRemaining' | 'resumeCountdown' | 'settings'>;
+export type AudioState = Pick<GameRuntimeState, 'phase' | 'runId' | 'elapsed' | 'speed' | 'paceSpeed' | 'turnRate' | 'lateralVelocity' | 'swing' | 'segments' | 'currentSegmentIndex' | 'edgeWarning' | 'burstRemaining' | 'resumeCountdown' | 'settings'> & { combo?: number };
 export type AudioEvent = GameEvent;
 export const CUES: Record<CueId, CueDefinition> = {
   tireBite: { clips: [{ id: 'tireBite', duration: .18 }], gain: .46, priority: 2, bus: 'tires' },
@@ -41,4 +41,9 @@ export const CUES: Record<CueId, CueDefinition> = {
   click: { clips: [{ id: 'click', duration: .075 }], gain: .27, priority: 1, bus: 'ui' },
   countdown: { clips: [{ id: 'countdown', duration: .1 }], gain: .38, priority: 3, bus: 'ui' },
   go: { clips: [{ id: 'go', duration: .18 }], gain: .42, priority: 3, bus: 'ui' },
+  // Reuse the licensed recorded bank; these are playback policies, not synthesized audio.
+  closeCall: { clips: [{ id: 'tireGrip', duration: .2 }], gain: .24, priority: 2, bus: 'sling' },
+  personalBest: { clips: [{ id: 'perfect', duration: .38 }], gain: .35, priority: 2, bus: 'ui' },
+  chapter: { clips: [{ id: 'burstPerfect', duration: .6 }], gain: .4, priority: 3, bus: 'ui' },
+  results: { clips: [{ id: 'release1', duration: .32 }], gain: .2, priority: 1, bus: 'ui' },
 };

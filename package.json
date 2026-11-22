@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --test scripts/test-game.cjs scripts/test-audio.cjs scripts/test-audio-backend.cjs scripts/test-audio-comparison.cjs",
+    "test": "node --test scripts/test-game.cjs scripts/test-audio.cjs scripts/test-audio-backend.cjs scripts/test-audio-comparison.cjs scripts/test-progression.cjs",
     "typecheck": "tsc --noEmit",
     "audio:build": "python3 scripts/build-audio.py"
   },

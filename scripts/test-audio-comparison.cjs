@@ -70,7 +70,7 @@ function audioRig() {
     cue() { return true; } reset() {} dispose() { this.disposed = true; }
     diagnostics() { return { unlocked: this.unlocked, musicBpm: 110, loaded: 1, failed: 0, voices: 0, loops: 0, activeEffects: 0, eventsPlayed: this.events.length, maxEventDelayMs: 0 }; }
   }
-  const audio = makeLoader({ '../store/gameStore': { getGameRuntimeState: () => state }, './AudioController': { AudioController: Controller }, './audioBackend': { createAudioBackend: () => ({}) } })(root + 'gameAudio.ts');
+  const audio = makeLoader({ './gameHaptics': { requestGameHaptic() {}, setHapticsForeground() {} }, '../store/gameStore': { getGameRuntimeState: () => state }, './AudioController': { AudioController: Controller }, './audioBackend': { createAudioBackend: () => ({}) } })(root + 'gameAudio.ts');
   return { audio, controllers, get state() { return state; }, setState(value) { state = value; } };
 }
 test('dev comparison leaves gameplay unchanged, isolates events, and restores gameplay audio', async t => {

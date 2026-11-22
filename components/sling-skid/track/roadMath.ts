@@ -47,8 +47,13 @@ export function distanceToSegment(point: Vec2, segment: TrackSegment): number {
     Math.hypot(point.x - segment.end.x, point.z - segment.end.z));
 }
 export function isOnRoad(point: Vec2, segments: TrackSegment[], index: number, halfWidth: number): boolean {
+  return roadClearance(point, segments, index, halfWidth) >= -1e-6;
+}
+/** Clearance within the same union of neighboring road bands used for wheel collisions. */
+export function roadClearance(point: Vec2, segments: TrackSegment[], index: number, halfWidth: number): number {
+  let clearance = -Infinity;
   for (let i = Math.max(0, index - 1); i <= Math.min(segments.length - 1, index + 1); i++) {
-    if (distanceToSegment(point, segments[i]) <= halfWidth + 1e-6) return true;
+    clearance = Math.max(clearance, halfWidth - distanceToSegment(point, segments[i]));
   }
-  return false;
+  return clearance;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { AccessibilityInfo, AppState, BackHandler, Platform } from 'react-native';
-import { getGameRuntimeState, pauseGameRuntime, releaseSlingRuntime, resumeGameRuntime, triggerSlingRuntime, useGameStore } from './store/gameStore';
+import { getGameRuntimeState, pauseGameRuntime, prepareProfile, releaseSlingRuntime, resumeGameRuntime, setSystemReducedMotion, triggerSlingRuntime, useGameStore } from './store/gameStore';
 import { setGameAudioForeground, unlockGameAudio } from './audio/gameAudio';
 export function useGameInput() {
   const source = useRef<string | null>(null);
@@ -14,6 +14,7 @@ export function useGameInput() {
   }, []);
   const cancel = useCallback(() => { source.current = null; releaseSlingRuntime(false); }, []);
   useEffect(() => {
+    void prepareProfile();
     const unsubscribe = useGameStore.subscribe((next, previous) => {
       if (next.runId !== previous.runId || next.phase !== 'playing') source.current = null;
     });
@@ -29,9 +30,9 @@ export function useGameInput() {
     }) : null;
     let alive = true;
     void AccessibilityInfo.isReduceMotionEnabled().then(enabled => {
-      if (alive && enabled) useGameStore.getState().setSettings({ reducedMotion: true });
+      if (alive) setSystemReducedMotion(enabled);
     }).catch(() => {});
-    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', enabled => useGameStore.getState().setSettings({ reducedMotion: enabled }));
+    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setSystemReducedMotion);
     return () => { alive = false; cancel(); unsubscribe(); app.remove(); back?.remove(); motion.remove(); };
   }, [cancel]);
   return { begin, end, cancel };

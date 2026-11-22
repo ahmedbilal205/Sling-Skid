@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
 import { getGameRenderPose, getGameRuntimeState } from '../store/gameStore';
-import { ROAD_Y } from '../store/constants';
+import { CHARGE_SECONDS, ROAD_Y } from '../store/constants';
+import { useProfileStore } from '../profile/profileStore';
 import { useGameEvents } from '../scene/useGameEvents';
 import { ANCHOR_SOCKET, getStationSocket, stationVisuals } from '../track/anchorRig';
 import { carTether } from './carRig';
@@ -52,6 +53,8 @@ export default function Tether() {
       viewScale: Math.tan(THREE.MathUtils.degToRad(fov / 2)) * 2.8 / Math.max(size.height, 1),
       extension: a.extension, tension: a.tension, time: a.time,
       release: a.releasing ? 1 - a.extension : 0, attachAge: a.time - a.attachTime, reducedMotion: s.settings.reducedMotion,
+      style: useProfileStore.getState().profile.cableStyle,
+      signal: s.swing.chargedTime >= CHARGE_SECONDS ? s.swing.releaseReady || s.burstRemaining > 0 ? 'ready' : 'charged' : 'neutral',
     });
     if (clasp) { clasp.position.copy(cable.tip); clasp.quaternion.setFromUnitVectors(vectors.forward, cable.tangent); }
   });

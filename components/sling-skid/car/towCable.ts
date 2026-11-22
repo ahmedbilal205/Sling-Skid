@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 export const CABLE_POINTS = 80;
 const LANES = [-1, -0.47, 0.47, 1];
 const edge = new THREE.Color('#30413c'), gold = new THREE.Color('#d99448'), braid = new THREE.Color('#f4dba5'), glint = new THREE.Color('#fff5d2');
+const woven = new THREE.Color('#8a9c9b'), charged = new THREE.Color('#eab451'), ready = new THREE.Color('#6dd8d0');
 export function createTowCable() {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CABLE_POINTS * 12), 3).setUsage(THREE.DynamicDrawUsage));
@@ -20,6 +21,7 @@ export type CablePose = {
   /** World half-width per camera-distance unit, for a ~3px minimum footprint. */
   viewScale: number; extension: number; tension: number; time: number;
   release: number; attachAge: number; reducedMotion: boolean;
+  style?: 'original' | 'braided'; signal?: 'neutral' | 'charged' | 'ready';
 };
 
 /** Camera-facing beveled ribbon with woven colors, without textures or geometry replacement. */
@@ -55,13 +57,17 @@ export function updateTowCable(cable: TowCable, pose: CablePose) {
     }
     const width = Math.max(0.058 + tension * 0.012, Math.min(0.20, Math.hypot(vx, vy, vz) * pose.viewScale));
     bx *= width / magnitude; by *= width / magnitude; bz *= width / magnitude;
-    const t = i / (CABLE_POINTS - 1), weave = 0.5 + Math.sin(t * length * 8) * 0.5;
+    const t = i / (CABLE_POINTS - 1), weave = 0.5 + Math.sin(t * length * (pose.style === 'braided' ? 12 : 8)) * 0.5;
     const highlight = pose.reducedMotion || pose.attachAge > .2 ? 0 : Math.exp(-Math.pow((t - pose.attachAge * 7) / 0.13, 2)) * .85;
     for (let lane = 0; lane < 4; lane++) {
       const vertex = i * 4 + lane;
       positions.setXYZ(vertex, centers[k] + bx * LANES[lane], centers[k + 1] + by * LANES[lane], centers[k + 2] + bz * LANES[lane]);
       if (lane === 0 || lane === 3) cable.color.copy(edge);
-      else cable.color.copy(gold).lerp(braid, lane === 1 ? weave : 1 - weave).lerp(glint, highlight);
+      else {
+        cable.color.copy(pose.style === 'braided' ? woven : gold).lerp(braid, lane === 1 ? weave : 1 - weave).lerp(glint, highlight);
+        if (pose.signal === 'ready') cable.color.lerp(ready, .8);
+        else if (pose.signal === 'charged') cable.color.lerp(charged, .7);
+      }
       colors.setXYZ(vertex, cable.color.r, cable.color.g, cable.color.b);
     }
   }

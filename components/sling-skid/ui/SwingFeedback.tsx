@@ -3,75 +3,49 @@ import { Platform, Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGameStore } from '../store/gameStore';
 import { useThrottledGameSnapshot } from '../store/useThrottledGameSnapshot';
-import { CHARGE_SECONDS } from '../store/constants';
-import { describeBend } from '../track/trackGenerator';
+import { useProfileStore } from '../profile/profileStore';
+import { selectDrivingFeedback } from './feedbackPolicy';
 import { UI } from './styles';
 export default function SwingFeedback() {
   const insets = useSafeAreaInsets();
-  const phase = useGameStore(s => s.phase);
-  const lastTurn = useGameStore(s => s.lastTurn);
-  const runId = useGameStore(s => s.runId);
-  const reduced = useGameStore(s => s.settings.reducedMotion);
-  const exitGuide = useGameStore(s => s.settings.exitGuide);
-  const ready = useGameStore(s => s.swing.releaseReady);
-  const [dismissedTurn, setDismissedTurn] = useState<typeof lastTurn>(null);
-  const popup = lastTurn && lastTurn !== dismissedTurn ? {
-    title: lastTurn.slingshot ? 'SLINGSHOT!' : lastTurn.quality === 'perfect' ? 'BEAUTIFUL LINE' : lastTurn.quality === 'good' ? 'NICE TURN' : 'TURN COMPLETE',
-    points: lastTurn.points, color: lastTurn.slingshot ? UI.cyan : UI.cream,
-  } : null;
+  const phase = useGameStore(s => s.phase), reduced = useGameStore(s => s.settings.reducedMotion);
+  const stage = useProfileStore(s => s.profile.teachingStage), notices = useProfileStore(s => s.notices);
+  const feedback = useThrottledGameSnapshot(s => selectDrivingFeedback(s, stage, notices));
   const [progress] = useState(() => new Animated.Value(0));
-
-  const { active, held, window, charged, edge, inside, turns, approach, exiting, preview } = useThrottledGameSnapshot(s => {
-    const arc = s.segments[s.activeArcIndex], next = s.segments[s.nextArcIndex];
-    const distance = next ? next.startS - s.pathS : Infinity;
-    return { active: arc?.type === 'arc', held: s.inputHeld, window: s.swing.releaseWindow,
-      charged: s.swing.chargedTime >= CHARGE_SECONDS, edge: s.edgeWarning > 0.35,
-      inside: s.swing.radialError < 0, turns: s.turnsCompleted,
-      approach: arc?.type === 'arc' && s.pathS < arc.startS,
-      exiting: arc?.type === 'arc' && arc.id <= s.lastScoredTurnId,
-      preview: next?.type === 'arc' && distance > 0 && distance < s.speed * 2.5
-        ? `${describeBend(next)} · ${Math.ceil(distance)} M` : null };
-  });
   useEffect(() => {
-    if (!lastTurn) return;
-    progress.setValue(0);
+    progress.setValue(reduced ? 1 : 0);
+    if (!feedback.key || phase !== 'playing') return;
     const animation = Animated.sequence([
       Animated.timing(progress, { toValue: 1, duration: reduced ? 0 : 140, useNativeDriver: Platform.OS !== 'web' }),
-      Animated.delay(600), Animated.timing(progress, { toValue: 0, duration: reduced ? 0 : 180, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.delay(feedback.key.startsWith('notice') ? 1600 : 580),
+      Animated.timing(progress, { toValue: 0, duration: reduced ? 0 : 180, useNativeDriver: Platform.OS !== 'web' }),
     ]);
-    animation.start(({ finished }) => { if (finished) setDismissedTurn(lastTurn); });
-    return () => animation.stop();
-  }, [lastTurn, runId, progress, reduced]);
+    animation.start(); return () => animation.stop();
+  }, [feedback.key, phase, reduced, progress]);
   if (phase !== 'playing') return null;
-  const text = ready && held ? charged ? 'RELEASE NOW · SLINGSHOT' : 'RELEASE · EXIT STRAIGHT'
-    : exiting && held ? 'RELEASE · YOU’RE STILL TURNING'
-    : edge && active ? inside ? 'RELEASE · OPEN YOUR LINE' : 'HOLD · TURN MORE'
-    : preview ? preview
-    : window && held ? exitGuide ? 'AIM THE DASHES DOWN THE EXIT' : 'AIM DOWN THE EXIT'
-    : window && !held ? 'FREE FLIGHT · TAP TO TURN MORE'
-    : approach ? 'HOLD AT THE BEND'
-    : exiting ? 'STRAIGHT AHEAD'
-    : active ? held ? 'HOLD THE ARC · AIM FOR THE EXIT' : 'COASTING · HOLD TO TURN'
-    : turns < 3 ? 'HOLD TO TURN · RELEASE TO GO STRAIGHT' : null;
   return <View pointerEvents="none" style={styles.layer}>
-    {popup && <Animated.View style={[styles.popup, { top: insets.top + 102, opacity: progress,
-      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [reduced ? 0 : 8, 0] }) }] }]}>
-      <Text style={[styles.popupTitle, { color: popup.color }]}>{popup.title}</Text><Text style={styles.points}>+{popup.points}</Text>
+    {!!feedback.title && <Animated.View style={[styles.popup, { top: insets.top + 106, opacity: progress,
+      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [reduced ? 0 : 10, 0] }) },
+        { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [reduced ? 1 : .94, 1] }) }] }]}>
+      <Text style={[styles.popupTitle, { color: feedback.positive ? UI.cyan : UI.cream }]}>{feedback.title}</Text>
+      {!!feedback.points && <Text style={styles.points}>{feedback.points}</Text>}
     </Animated.View>}
-    {text && <View style={[styles.cue, { bottom: insets.bottom + 91 }, ready && charged && styles.ready]}>
-      <View style={[styles.dot, { backgroundColor: ready && charged ? UI.cyan : edge ? UI.orange : UI.cream }]} />
-      <Text style={[styles.cueText, ready && charged && { color: UI.cyan }]}>{text}</Text>
+    {(!!feedback.text || !!feedback.practiceTitle) && <View style={[styles.cue, { bottom: insets.bottom + 91 }, feedback.ready && styles.ready]}>
+      {!!feedback.practiceTitle && <Text style={styles.practice}>{feedback.practiceTitle}</Text>}
+      {!!feedback.text && <View style={styles.row}><View style={[styles.dot, { backgroundColor: feedback.ready ? UI.cyan : feedback.critical ? UI.orange : UI.cream }]} />
+        <Text style={[styles.cueText, feedback.ready && { color: UI.cyan }]}>{feedback.text}</Text></View>}
     </View>}
   </View>;
 }
 const styles = StyleSheet.create({
   layer: { ...StyleSheet.absoluteFill, zIndex: 6 },
-  cue: { position: 'absolute', alignSelf: 'center', backgroundColor: 'rgba(26,50,41,0.88)', borderRadius: 20,
-    paddingHorizontal: 14, paddingVertical: 11, flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '92%' },
-  ready: { borderWidth: 1, borderColor: 'rgba(133,221,209,0.55)' },
-  cueText: { color: UI.cream, fontSize: 10, letterSpacing: 0.8, fontWeight: '900', flexShrink: 1 },
+  cue: { position: 'absolute', alignSelf: 'center', backgroundColor: 'rgba(26,50,41,.94)', borderRadius: 18,
+    paddingHorizontal: 14, paddingVertical: 11, maxWidth: '92%', gap: 5 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 }, ready: { borderWidth: 1, borderColor: UI.cyan },
+  cueText: { color: UI.cream, fontSize: 12, lineHeight: 17, fontWeight: '800', flexShrink: 1 },
+  practice: { color: UI.muted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  popup: { position: 'absolute', alignSelf: 'center', alignItems: 'center', backgroundColor: 'rgba(27,53,44,0.86)', borderRadius: 15, paddingVertical: 9, paddingHorizontal: 18 },
-  popupTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 1.5 },
-  points: { color: UI.cream, fontSize: 25, lineHeight: 28, fontWeight: '900', letterSpacing: -0.7 },
+  popup: { position: 'absolute', alignSelf: 'center', alignItems: 'center', maxWidth: '86%', backgroundColor: 'rgba(27,53,44,.94)', borderRadius: 15, paddingVertical: 9, paddingHorizontal: 18 },
+  popupTitle: { fontSize: 13, fontWeight: '900', textAlign: 'center' },
+  points: { color: UI.cream, fontSize: 25, lineHeight: 30, fontWeight: '900' },
 });

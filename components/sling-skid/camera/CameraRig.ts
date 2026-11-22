@@ -163,11 +163,18 @@ export class CameraRig {
       cam.fov = portrait ? 58 : 48; cam.updateProjectionMatrix(); cam.lookAt(this.smoothLook);
       return;
     }
-    if (phase === 'crashing' || phase === 'gameOver') {
+    if (phase === 'crashing' || phase === 'gameOver' || phase === 'practiceComplete') {
       // Keep the last valid composition at the crash location; never fly to the origin.
       _lookAt.set(carX + Math.cos(heading) * 2, 0.6, carZ + Math.sin(heading) * 2);
       this.smoothLook.lerp(_lookAt, dampingAlpha(1.8, dt));
-      cam.position.copy(this.smoothPos); cam.lookAt(this.smoothLook);
+      cam.position.copy(this.smoothPos);
+      if (phase === 'crashing' && !state.settings.reducedMotion) {
+        const t = state.crashElapsed;
+        const amplitude = Math.min(.24, .08 + speed * .003) * Math.exp(-t * 13);
+        cam.position.x += Math.sin(t * 83) * amplitude;
+        cam.position.y += Math.sin(t * 61) * amplitude * .6;
+      }
+      cam.lookAt(this.smoothLook);
       return;
     }
 

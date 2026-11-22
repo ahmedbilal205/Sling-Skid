@@ -13,6 +13,8 @@ import { useGameEvents } from '../scene/useGameEvents';
 import { bindCarRig, carTether, disposeCarAsset, type CarRig } from './carRig';
 import { loadCarAsset } from './loadCarAsset';
 import { usePresentationStore } from '../scene/presentationStore';
+import { useProfileStore } from '../profile/profileStore';
+import { applyCarAccent } from './carCosmetics';
 
 /** Local +Z is the front. Only the outer group follows physics; all squash/drift is visual. */
 export default function Car() {
@@ -24,6 +26,8 @@ export default function Car() {
   const visualYaw = useRef(0);
   const run = useRef(-1);
   const time = useRef(0);
+  const accent = useProfileStore(s => s.profile.vehicleAccent);
+  useEffect(() => { if (rig) applyCarAccent(rig.scene, accent); }, [rig, accent]);
   const trailMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: PALETTE.cyan,
     transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }), []);
   useEffect(() => () => trailMaterial.dispose(), [trailMaterial]);
@@ -55,7 +59,9 @@ export default function Car() {
   }, []);
   useGameEvents(event => {
     if (event.type === 'attach') impulse.current = 0.06;
-    if (event.type === 'burst' || event.type === 'start') impulse.current = -0.09;
+    if (event.type === 'release' && !event.canceled) impulse.current = -.035;
+    if (event.type === 'closeCall') impulse.current = .025;
+    if (event.type === 'burst' || event.type === 'start') impulse.current = event.type === 'burst' ? -.13 : -.09;
   });
   useFrame((_, delta) => {
     const s = getGameRuntimeState();
@@ -93,7 +99,10 @@ export default function Car() {
     }
     for (const [index, material] of rig.beacons.entries()) {
       const pulse = s.settings.reducedMotion ? 0.45 : 0.35 + 0.65 * Math.max(0, Math.sin(time.current * 5 + index * Math.PI));
-      material.emissiveIntensity = pulse * 1.5;
+      const flourishTime = time.current % 47;
+      const flourish = s.phase === 'menu' && !s.settings.reducedMotion && flourishTime > 43 && flourishTime < 45
+        ? Math.sin((flourishTime - 43) * Math.PI / 2) * .35 : 0;
+      material.emissiveIntensity = (pulse + flourish) * 1.5;
     }
     if (burstTrail.current) {
       burstTrail.current.visible = s.burstRemaining > 0 && s.phase === 'playing';

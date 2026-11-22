@@ -36,8 +36,8 @@ function cachedSamples(segment: TrackSegment) {
 export function expectedPaceAtS(distance: number) {
   return paceAtDistance(distance);
 }
-export function minimumApproachLength(distance: number) {
-  return ARC_CONTROL_LEAD + expectedPaceAtS(distance + 100) * (1 + BURST_SPEED_RATIO) * MIN_APPROACH_SECONDS;
+export function minimumApproachLength(distance: number, seconds = MIN_APPROACH_SECONDS) {
+  return ARC_CONTROL_LEAD + expectedPaceAtS(distance + 100) * (1 + BURST_SPEED_RATIO) * seconds;
 }
 export function createStraight(start: Vec2, heading: number, length: number, id = 0, startS = 0): StraightSegment {
   return { id, startS, type: 'straight', start: { ...start }, startHeading: heading, length,
@@ -68,12 +68,13 @@ export function generateNextSegment(existing: TrackSegment[], _distance = 0, see
   const id = previous.id + 1;
   const startS = previous.startS + segmentLength(previous);
   const random = segmentRandom(seed, id);
+  const bendCount = previous.bendCount ?? Math.floor((previous.id + 1) / 2);
   if (previous.type === 'arc') {
     const recovery = previous.radius < 28 ? 4 + random() * 8 : random() < 0.25 ? 8 : 0;
-    const length = minimumApproachLength(startS) + random() * 5 + recovery;
-    return createStraight(previous.end, previous.endHeading, length, id, startS);
+    const length = minimumApproachLength(startS, bendCount % 6 === 0 ? 2 : MIN_APPROACH_SECONDS) + random() * 5 + recovery;
+    return { ...createStraight(previous.end, previous.endHeading, length, id, startS), bendCount };
   }
-  const profile = bendProfileForTurn(seed, Math.floor(id / 2));
+  const profile = bendProfileForTurn(seed, bendCount);
   const desiredSweep = profile.sweep[0] + random() * (profile.sweep[1] - profile.sweep[0]);
   let direction: 1 | -1 = random() < 0.5 ? -1 : 1;
   if (Math.abs(previous.endHeading + desiredSweep * direction) > MAX_TRACK_HEADING) {
@@ -83,11 +84,11 @@ export function generateNextSegment(existing: TrackSegment[], _distance = 0, see
   const radius = profile.radius[0] + random() * (profile.radius[1] - profile.radius[0]);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const candidate = createArc(previous.end, previous.endHeading, radius + attempt, sweep, direction, id, startS);
-    if (!overlapsExistingRoad(candidate, existing)) return candidate;
+    if (!overlapsExistingRoad(candidate, existing)) return { ...candidate, bendCount: bendCount + 1 };
   }
   // Forward-only geometry and full approach lengths make this rare. Extend safely;
   // never replace visible segments, shorten approaches, or recurse without a bound.
-  return createStraight(previous.end, previous.endHeading, minimumApproachLength(startS) + 16, id, startS);
+  return { ...createStraight(previous.end, previous.endHeading, minimumApproachLength(startS) + 16, id, startS), bendCount };
 }
 export function extendTrack(existing: TrackSegment[], count: number, distance = 0, seed = 1): TrackSegment[] {
   const result = [...existing];

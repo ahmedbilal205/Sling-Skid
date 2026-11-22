@@ -24,8 +24,8 @@ export default function AudioSettings() {
     <Pressable accessibilityRole="button" accessibilityLabel="Sound settings" onPress={() => { unlockGameAudio(); playUiSound(); setOpen(true); }} style={styles.launch}>
       <Text style={styles.launchText}>Sound & music</Text>
     </Pressable>
-    <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
-      <View style={styles.overlay} accessibilityViewIsModal>
+    <Modal visible={open} transparent animationType={settings.reducedMotion ? 'none' : 'fade'} onRequestClose={() => { playUiSound(); close(); }}>
+      <View style={styles.overlay} role="dialog" accessibilityViewIsModal>
         <View style={styles.panel}>
           <ScrollView contentContainerStyle={styles.content}>
             <Text style={styles.eyebrow}>MAKE IT YOUR MIX</Text>
@@ -34,8 +34,11 @@ export default function AudioSettings() {
               onPress={() => { unlockGameAudio(); setSettings({ sound: !settings.sound }); playUiSound(); }} style={styles.row}>
               <Text style={styles.label}>All sound</Text><Text style={styles.value}>{settings.sound ? 'ON' : 'OFF'}</Text>
             </Pressable>
-            {([['sfxVolume', 'Effects'], ['musicVolume', 'Music']] as const).map(([key, label]) => <View key={key} style={styles.volume}>
-              <View style={styles.row}><Text style={styles.label}>{label}</Text><Text style={styles.value}>{Math.round(settings[key] * 100)}%</Text></View>
+            {([['sfxVolume', 'Effects', 'effectsEnabled'], ['musicVolume', 'Music', 'musicEnabled']] as const).map(([key, label, enabled]) => <View key={key} style={styles.volume}>
+              <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: settings[enabled] }} aria-checked={settings[enabled]}
+                onPress={() => { setSettings({ [enabled]: !settings[enabled] }); playUiSound(); }} style={styles.row}>
+                <Text style={styles.label}>{label}</Text><Text style={styles.value}>{settings[enabled] ? `${Math.round(settings[key] * 100)}% · ON` : 'OFF'}</Text>
+              </Pressable>
               <View style={styles.controls}>
                 <Pressable accessibilityRole="button" accessibilityLabel={`Decrease ${label.toLowerCase()} volume`} disabled={settings[key] === 0}
                   onPress={() => { unlockGameAudio(); setSettings({ [key]: Math.max(0, Math.round((settings[key] - .05) * 100) / 100) }); playUiSound(); }} style={styles.adjust}><Text style={styles.adjustText}>−</Text></Pressable>
@@ -44,14 +47,14 @@ export default function AudioSettings() {
                   onPress={() => { unlockGameAudio(); setSettings({ [key]: Math.min(1, Math.round((settings[key] + .05) * 100) / 100) }); playUiSound(); }} style={styles.adjust}><Text style={styles.adjustText}>+</Text></Pressable>
               </View>
             </View>)}
-            <Text style={styles.hint}>The groove picks up as you drive faster. Music makes room for skids and timing cues. Your volume settings stay with you between runs.</Text>
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showCredits }} onPress={() => setShowCredits(!showCredits)} style={styles.row}><Text style={styles.label}>Audio credits</Text><Text style={styles.value}>{showCredits ? '−' : '+'}</Text></Pressable>
+            <Text style={styles.hint}>The groove picks up as you drive faster. Music makes room for skids and timing cues. Your settings are saved on this device.</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showCredits }} onPress={() => { playUiSound(); setShowCredits(!showCredits); }} style={styles.row}><Text style={styles.label}>Audio credits</Text><Text style={styles.value}>{showCredits ? '−' : '+'}</Text></Pressable>
             {showCredits && <View>{credits.map(([title, author, url]) => <Pressable key={title} accessibilityRole="link" accessibilityLabel={`${title}. ${author}. Open source page.`}
-              onPress={() => void Linking.openURL(url).catch(() => {})} style={styles.credit}><Text style={styles.creditTitle}>{title} ↗</Text><Text style={styles.hint}>{author}</Text></Pressable>)}
+              onPress={() => { playUiSound(); void Linking.openURL(url).catch(() => {}); }} style={styles.credit}><Text style={styles.creditTitle}>{title} ↗</Text><Text style={styles.hint}>{author}</Text></Pressable>)}
               <Text style={styles.hint}>Edited for Sling Skid: trimming, EQ, layering, pitch changes and loop crossfades. Tire recordings are adapted under Creative Commons Attribution 3.0.</Text>
-              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://creativecommons.org/licenses/by/3.0/').catch(() => {})}><Text style={styles.creditTitle}>Read CC BY 3.0 ↗</Text></Pressable>
+              <Pressable accessibilityRole="link" style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => { playUiSound(); void Linking.openURL('https://creativecommons.org/licenses/by/3.0/').catch(() => {}); }}><Text style={styles.creditTitle}>Read CC BY 3.0 ↗</Text></Pressable>
             </View>}
-            {AudioLab && <><Pressable accessibilityRole="button" onPress={() => setLab(!lab)} style={styles.row}><Text style={styles.hint}>Developer sound lab</Text><Text style={styles.value}>{lab ? '−' : '+'}</Text></Pressable>{lab && <AudioLab onReplay={close} />}</>}
+            {AudioLab && <><Pressable accessibilityRole="button" onPress={() => { playUiSound(); setLab(!lab); }} style={styles.row}><Text style={styles.hint}>Developer sound lab</Text><Text style={styles.value}>{lab ? '−' : '+'}</Text></Pressable>{lab && <AudioLab onReplay={close} />}</>}
             <GameButton label="Done" onPress={close} style={{ marginTop: 20 }} />
           </ScrollView>
         </View>
