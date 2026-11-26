@@ -110,9 +110,11 @@ for i in range(3):
 pluck=level(trim(load('pluck'),.18))
 bright=level(trim(load('pluck',pitch=1.5),.18))
 ready=level(trim(load('ready'),.18))
-detent=level(trim(load('click',filters='highpass=f=300,lowpass=f=2600',pitch=.83),.075),rms=.14,peak=.6)
 tick=level(trim(load('metal1',filters='highpass=f=650,lowpass=f=4200',pitch=1.1),.07),rms=.16,peak=.65)
-save('charged',fade(mix([(detent,0,1)],.18),release=.055))
+# A low latch and a spring settling distinguish charge from the high alignment ticks.
+latch=fade(level(trim(load('metal0',filters='highpass=f=285,lowpass=f=1950',pitch=.88),.11),rms=.17,peak=.64),.0015,.049)
+settle=fade(level(trim(load('spring1',filters='highpass=f=250,lowpass=f=1800',pitch=.94),.10),rms=.13,peak=.44),.004,.066)
+save('charged',fade(level(mix([(latch,0,1),(settle,.01,.50)],.13),rms=.18,peak=.67),.0015,.035))
 save('releaseReady',fade(level(mix([(tick,0,.72),(tick,.083,1)],.18),rms=.16,peak=.67),release=.025))
 save('perfect',fade(level(mix([(creaks[1],0,.32),(tick,0,.75)],.38),rms=.1,peak=.52),release=.16))
 wind=level(load('wind',.6,3,'highpass=f=350,lowpass=f=8000',pitch=2),rms=.16)
@@ -120,6 +122,17 @@ wind=trim(wind,.6)*np.sin(np.linspace(0,np.pi,len(trim(wind,.6))))[:,None]
 boost=level(trim(load('high',.6,2,'highpass=f=180,lowpass=f=2800',pitch=1.28),.6))
 save('burst',fade(level(mix([(wind,0,1),(boost,0,.4),(pluck,0,.4)],.6)),.005,.15))
 save('burstPerfect',fade(level(mix([(wind,0,1),(boost,0,.4),(pluck,0,.4),(bright,.11,.5)],.6)),.005,.15))
+# A solid strike and an answering pluck give the link its own rhythm.
+linkStrike=fade(level(trim(load('metal2',filters='highpass=f=240,lowpass=f=3400',pitch=.82),.10),rms=.18,peak=.60),.002,.042)
+linkAnswer=fade(level(trim(load('pluck',pitch=1.2),.15),rms=.16,peak=.62),.004,.07)
+save('linkedLaunch',fade(level(mix([(wind,0,.92),(boost,0,.42),(linkStrike,0,.85),(linkAnswer,.135,.78)],.6)),.004,.15))
+# Two mechanical strikes and a plucked answer mark the three linked pulls.
+tripleSecond=fade(level(trim(load('metal0',filters='highpass=f=400,lowpass=f=3600',pitch=1.12),.10),rms=.17,peak=.58),.002,.047)
+tripleAnswer=fade(level(trim(load('pluck',filters='highpass=f=240,lowpass=f=3900'),.24),rms=.15,peak=.62),.004,.09)
+tripleWind=level(trim(load('wind',.82,3,'highpass=f=350,lowpass=f=6800',pitch=2),.82),rms=.13)
+tripleWind*=np.sin(np.linspace(0,np.pi,len(tripleWind)))[:,None]
+tripleMix=mix([(tripleWind,0,.92),(boost,0,.38),(linkStrike,0,1),(tripleSecond,.135,.86),(tripleAnswer,.31,1.06)],.82)
+save('tripleLink',fade(level(tripleMix,rms=.16,peak=.72),.003,.16))
 save('start',fade(level(trim(load('ignition',filters='highpass=f=140,lowpass=f=3500'),.3)),release=.08))
 save('click',fade(level(trim(load('click'),.075)),release=.015))
 save('countdown',fade(level(trim(load('pluck',pitch=.84),.1)),release=.04))

@@ -5,8 +5,9 @@ import { setGameAudioForeground, unlockGameAudio } from './audio/gameAudio';
 export function useGameInput() {
   const source = useRef<string | null>(null);
   const begin = useCallback((id: string) => {
-    if (getGameRuntimeState().phase !== 'playing' || source.current !== null) return;
+    if (getGameRuntimeState().phase !== 'playing' || source.current !== null) return false;
     source.current = id; unlockGameAudio(); triggerSlingRuntime();
+    return true;
   }, []);
   const end = useCallback((id: string, reward = true) => {
     if (source.current !== id) return;

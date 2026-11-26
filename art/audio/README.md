@@ -1,6 +1,6 @@
 # Sling Skid: expressive driving audio
 
-The shipped bank is **29 clips / 4,739,798 bytes**. All sound material comes from freely licensed downloads. Code processes and mixes the recordings; it does not compose synthesized replacement music.
+The shipped bank is **31 clips / 4,860,720 bytes**. All sound material comes from freely licensed downloads. Code processes and mixes the recordings; it does not compose synthesized replacement music.
 
 The current soundtrack is **Breath by Holizna** from [Funk Collection](https://opengameart.org/content/funk-collection), CC0. The sustained tires use a longer [Tom Haigh/qubodup recording](https://opengameart.org/content/car-tire-squeal-skid-loop), CC BY 3.0. Source archives were downloaded through browser free-download flows. Full archives and rejected candidates remain in ignored `work/audio-downloads/`; selected originals and SHA-256 hashes are preserved under `sources/` and `sources.json`. Metro imports only `assets/audio/`.
 
@@ -30,9 +30,12 @@ npm test
 | tension | spring0–2 | Three spaced, softened creaks in a 3.8-second cycle; no electric-window motor |
 | attach0–2 / release0–2 | metal0–2 / spring0–2 | Dry impact plus cable snap; three trimmed, faded variations |
 | crash0–2 | carBody0–2 / carTrunk / collision | Recorded car-panel thump, low trunk body and qubodup collision crunch; EQ, pitch variants, compression, 800 ms decay; no baked-in tire skid |
-| charged / releaseReady | click / metal1 | Quiet mechanical detent; two consistent metal ticks 83 ms apart |
+| charged | metal0 / spring1 | 130 ms low latch and settling spring |
+| releaseReady | metal1 | Two higher metal ticks 83 ms apart while the tether is held |
 | perfect | spring1 / metal1 | Quiet mechanical flourish; no Good/Weak notification clips |
 | burst / burstPerfect | wind / high / pluck | 600 ms air rush, engine surge and compact earned musical accent |
+| linkedLaunch | wind / high / metal2 / pluck | 600 ms air and engine bed with a short metal strike followed by a recorded pluck |
+| tripleLink | wind / high / metal2 / metal0 / pluck | 820 ms air and engine bed with two spaced metal strikes and a plucked finish |
 | start / click / countdown / go | ignition / click / pluck / pizzi | Short, level-matched action/UI cues |
 | music | musicGroove | Holizna's Breath, measured about 106 BPM; start after eight bars plus 30 ms, retain 16 bars, pitch-preserving `atempo=110/106`, 50 Hz–11 kHz EQ, mild 2.5 kHz reduction |
 
@@ -40,11 +43,21 @@ Music contains **34.909090909 seconds of phrase at 110 BPM plus a 180 ms natural
 
 The historical Joth music/window-motor/confirmation/heavy-impact originals remain available for comparison, but are not used in the current bank. Full source credits, adaptation notices and CC BY links are in `CREDITS.md` and reachable in the game's Sound & music settings.
 
+`charged.wav` uses Kenney's metal impact and bart's spring recording, both CC0. Original licenses, credits and SHA-256 values are listed with `metal0` and `spring1` in `sources.json`. The processed WAV has SHA-256 `cef23453d340770905adf64e741c4541e56349593ed6389270f8f971691adab5`.
+
+`linkedLaunch.wav` reuses the existing NOX SOUND and Kenney recordings. Their source files, licenses and original SHA-256 values are listed in `sources.json`. The processed WAV has SHA-256 `b4435f746aec2d29a670c866a2a72ca86385c974e3079f08467037b10edc9869`.
+
+`tripleLink.wav` uses the same credited CC0 NOX SOUND and Kenney banks. The recipe above identifies the entries and original checksums in `sources.json`. The processed WAV has SHA-256 `ba3656707d5f0fd3b3bcaacaf572f5314f36f006d60b1bde883d99880906891b`.
+
 ## Sound policy
 
 `AudioController.ts` never writes gameplay state or uses gameplay RNG. Tires transition through rolling, entry bite, scrub, and grip recovery. Hysteresis and a cooldown prevent repeated chirps. Separate cornering load and road-relative slide controls use existing `turnRate`, `speed` and `lateralVelocity`; this is expressive sound design, not a new physical tire model. Higher squeal requires at least 120 ms of sustained stress. Grip can settle over roughly 220 ms while still in the bend. Tire playback requires an engaged sling and the current road segment to be an arc. Releasing or entering a straight immediately stops both tire loops and any bite/grip cue, clears accumulated tire intensity, and emits no exit chirp. Residual road-relative sideways speed cannot start a skid on a straight. Turn-boundary updates bypass the 30 Hz continuous-mix throttle; only the music/engine duck recovers smoothly after exit.
 
 Three engine recordings blend in adjacent pairs. Actual tension controls quiet cable creaks. Ordinary Good/Weak turns have no jingle. Ordinary Perfect gets a mechanical flourish. Only a confirmed safe-exit burst receives the musical/engine reward; regrabbing cancels it.
+
+Linked Launch uses its own single-voice recording at the normal streak pitch. Its attack is a metal strike and its second accent is a recorded pluck. The same bus, ducking and cancellation rules apply to both launch sounds. A combined Overdrive keeps the higher-priority Overdrive cue.
+
+Triple Link plays one recorded launch voice at the top streak pitch. Its two strikes and plucked finish replace the two ordinary Overdrive reward voices. The mix uses the Overdrive duck and cancels with the burst, pause, mute, or retry.
 
 After listening feedback, engine gains remain .11/.105/.095 and road .025–.055. Scrub now uses a concave response up to .68, squeal up to .34, and bite/grip .46/.38. Entry/exit/re-entry thresholds are .065/.045/.075: measured ordinary opening bends produce only .08–.18 intensity, so the prior .20 entry threshold suppressed them entirely. Both raw and smoothed intensity must cross entry to avoid false retriggers. Crash uses entirely new recordings at gain .90. Music and master levels are unchanged; the player's Effects volume still controls all effects together.
 

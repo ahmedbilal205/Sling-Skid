@@ -1,7 +1,27 @@
-import type { CarPose, TrackSegment, Vec2 } from '../store/types';
+import type { CarPose, GameRuntimeState, TrackSegment, Vec2 } from '../store/types';
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 export const normalizeAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 export const segmentLength = (s: TrackSegment) => s.type === 'straight' ? s.length : s.radius * s.sweepAngle;
+
+export function currentAnchor(state: GameRuntimeState, previewConnector = false) {
+  const next = state.segments[state.nextArcIndex];
+  const upcoming = next?.type === 'arc' && next.id > state.lastScoredTurnId ? next : undefined;
+  const road = state.segments[state.currentSegmentIndex];
+  // On a short connector a released turn can still be pending its score.
+  // The next winch is already the one the player can catch.
+  if (previewConnector && upcoming && !state.swing.engaged && road?.type === 'straight' && road.quickSwitch) return upcoming;
+  const held = state.segments[state.swing.engaged ? state.swing.anchorIndex : state.activeArcIndex];
+  if (held?.type === 'arc' && held.id > state.lastScoredTurnId) return held;
+  return upcoming;
+}
+
+/** An accepted hold can wait for its first simulation step under load. */
+export function queuedAnchor(state: GameRuntimeState) {
+  if (state.phase !== 'playing' || !state.inputHeld || state.swing.engaged) return undefined;
+  const next = state.segments[state.nextArcIndex];
+  return next?.type === 'arc' && next.id > state.lastScoredTurnId ? next : undefined;
+}
+
 export function segmentPose(segment: TrackSegment, distance: number): CarPose {
   const s = clamp(distance, 0, segmentLength(segment));
   if (segment.type === 'straight') return {

@@ -5,9 +5,18 @@ import { activeChapter, CHAPTERS, chapterComplete, cosmeticUnlocked, defaultProf
 export interface ProgressNotice {
   id: number; runId: number; time: number; type: 'bestApproach' | 'personalBest' | 'objective' | 'chapter'; text: string;
 }
+export type BendRecord = { runId: number; turnId: number; time: number };
 type Change = (profile: PlayerProfile) => PlayerProfile;
 type RunCounts = { turns: number; perfect: number; good: number; slingshots: number };
 const emptyCounts = (): RunCounts => ({ turns: 0, perfect: 0, good: 0, slingshots: 0 });
+export const SCORE_RECORD_WINDOW = 250;
+
+export function recordsBeaten(run: Pick<GameRuntimeState, 'score' | 'turnsCompleted'>, previousScore: number, previousBends: number) {
+  return {
+    score: previousScore > 0 && Math.floor(run.score) > previousScore,
+    bends: previousBends > 0 && run.turnsCompleted > previousBends,
+  };
+}
 
 /** Reads authoritative counters, never the bounded presentation event queue. No platform APIs. */
 export class ProgressService {
@@ -15,6 +24,8 @@ export class ProgressService {
   notices: ProgressNotice[] = [];
   completedGoals: string[] = [];
   previousBest = 0;
+  previousBends = 0;
+  bendRecord: BendRecord | null = null;
   persistRevision = 0;
   hydrated = false;
   private pending: Change[] = [];
@@ -29,6 +40,7 @@ export class ProgressService {
   hydrate(saved: PlayerProfile | null) {
     if (this.hydrated) return;
     this.previousBest = Math.max(this.previousBest, saved?.best.score ?? 0);
+    this.previousBends = Math.max(this.previousBends, saved?.best.bends ?? 0);
     this.profile = this.pending.reduce((profile, apply) => apply(profile), saved ?? defaultProfile());
     this.pending = []; this.hydrated = true;
   }
@@ -52,8 +64,8 @@ export class ProgressService {
   observe(s: GameRuntimeState, finalize = false) {
     if (s.runId !== this.runId) {
       this.runId = s.runId; this.finalized = false; this.processed = emptyCounts();
-      this.chapter = activeChapter(this.profile); this.previousBest = this.profile.best.score;
-      this.approachSent = false; this.bestSent = false; this.notices = []; this.completedGoals = [];
+      this.chapter = activeChapter(this.profile); this.previousBest = this.profile.best.score; this.previousBends = this.profile.best.bends;
+      this.approachSent = false; this.bestSent = false; this.notices = []; this.completedGoals = []; this.bendRecord = null;
     }
     if (s.phase === 'menu' || this.finalized) return;
     if (s.mode === 'practice') {
@@ -65,12 +77,16 @@ export class ProgressService {
       return;
     }
     if (this.hydrated && s.phase === 'playing') {
+      if (!this.bendRecord && this.previousBends > 0 && s.turnsCompleted > this.previousBends && s.lastTurn) {
+        this.bendRecord = { runId: s.runId, turnId: s.lastTurn.turnId, time: s.elapsed };
+      }
       const score = Math.floor(s.score);
-      if (!this.approachSent && this.previousBest > 250 && score >= this.previousBest - 250 && score <= this.previousBest) {
+      if (!this.approachSent && this.previousBest > SCORE_RECORD_WINDOW &&
+        score >= this.previousBest - SCORE_RECORD_WINDOW && score <= this.previousBest) {
         this.approachSent = true; this.notify(s, 'bestApproach', `${this.previousBest - score} points to your best`);
       }
       if (!this.bestSent && this.previousBest > 0 && score > this.previousBest) {
-        this.bestSent = true; this.notify(s, 'personalBest', 'New personal best!');
+        this.bestSent = true; this.notify(s, 'personalBest', 'New score record!');
       }
     }
     const ended = finalize || s.phase === 'crashing' || s.phase === 'gameOver';
@@ -79,7 +95,7 @@ export class ProgressService {
     const delta = { turns: Math.max(0, s.turnsCompleted - this.processed.turns), perfect: Math.max(0, s.perfectTurns - this.processed.perfect),
       good: Math.max(0, s.goodTurns - this.processed.good), slingshots: Math.max(0, s.slingshots - this.processed.slingshots) };
     this.processed = { turns: s.turnsCompleted, perfect: s.perfectTurns, good: s.goodTurns, slingshots: s.slingshots };
-    const sample = { score: Math.floor(s.score), distance: Math.floor(s.distance), chain: s.combo, bestChain: s.bestCombo,
+    const sample = { bends: s.turnsCompleted, overdrives:s.overdrives, score: Math.floor(s.score), distance: Math.floor(s.distance), chain: s.combo, bestChain: s.bestCombo,
       perfect: s.perfectTurns, slingshots: s.slingshots, teaching: s.slingshots > 0 ? 3 : s.goodTurns + s.perfectTurns > 0 ? 2 : s.turnsCompleted > 0 ? 1 : 0 };
     const before = this.profile;
     this.change(p => {
@@ -94,7 +110,8 @@ export class ProgressService {
         chapters[current] = v.map((value, i) => Math.min(value, CHAPTERS[current].goals[i].target));
       }
       return { ...p, chapters, teachingStage: Math.max(p.teachingStage, sample.teaching),
-        best: { score: Math.max(p.best.score, sample.score), distance: Math.max(p.best.distance, sample.distance),
+        best: { bends: Math.max(p.best.bends, sample.bends), overdrives: Math.max(p.best.overdrives, sample.overdrives),
+          score: Math.max(p.best.score, sample.score), distance: Math.max(p.best.distance, sample.distance),
           chain: Math.max(p.best.chain, sample.bestChain), slingshots: Math.max(p.best.slingshots, sample.slingshots) },
         lifetime: { turns: p.lifetime.turns + delta.turns, perfect: p.lifetime.perfect + delta.perfect, slingshots: p.lifetime.slingshots + delta.slingshots } };
     });

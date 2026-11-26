@@ -1,9 +1,11 @@
-import { INITIAL_SPEED, AUDIO_REFERENCE_SPEED } from '../store/constants';
+import { INITIAL_SPEED, AUDIO_REFERENCE_SPEED, CHARGE_SECONDS, OVERDRIVE_SPEED_RATIO } from '../store/constants';
 import { BUS_IDS, CUES, LOOP_IDS, MUSIC_BASE_BPM, type AudioBackend, type AudioBus, type AudioEvent, type AudioState, type CueId, type LoopId, type Voice } from './audioTypes';
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const dbGain = (db: number) => 10 ** (-db / 20);
+const semitones = (steps: number) => 2 ** (steps / 12);
 const approach = (value: number, target: number, dt: number, seconds: number) => target + (value - target) * Math.exp(-dt / seconds);
 const pace = (speed: number) => clamp((speed - INITIAL_SPEED) / (AUDIO_REFERENCE_SPEED - INITIAL_SPEED));
+const isLaunchCue = (id: CueId) => id === 'burst' || id === 'linkedLaunch' || id === 'overdrive' || id === 'tripleLink';
 export type TireState = 'rolling' | 'bite' | 'scrub' | 'recovery';
 /** Anchor control extends beyond bends; only the current road arc is a skid turn. */
 export function isSkidTurn(s: AudioState) {
@@ -52,6 +54,7 @@ export class AudioController {
   private effectsAudible = false;
   private countdown = 0;
   private burstQuality = 'good';
+  private engineSurge = 0;
   private musicBpm = MUSIC_BASE_BPM;
   private musicLevel = 0;
   private ducks: DuckRequest[] = [];
@@ -69,9 +72,9 @@ export class AudioController {
   private crashCarry: Partial<Record<LoopId, number>> = {};
   private maxEventDelayMs = 0;
   private eventsPlayed = 0;
-  private voices: { voice: Voice; end: number; priority: number; cue: CueId; followBurst: boolean }[] = [];
+  private voices: { voice: Voice; end: number; priority: number; cue: CueId; followBurst: boolean; heldTurn?: number }[] = [];
   private variants: Partial<Record<CueId, number>> = {};
-  private cueTurns = { charged: -1, releaseReady: -1 };
+  private cueTurns = { queueCatch: -1, charged: -1, releaseReady: -1, regripReady: -1 };
   private levels = Object.fromEntries(LOOP_IDS.map(id => [id, 0])) as Record<LoopId, number>;
   private busGains = Object.fromEntries(BUS_IDS.map(id => [id, 1])) as Record<AudioBus, number>;
   constructor(private readonly backend: AudioBackend) { backend.master(.82); }
@@ -89,12 +92,14 @@ export class AudioController {
   }
   private stopEffects() { for (const v of this.voices) v.voice.stop(); this.voices = []; this.ducks = []; }
   private silenceLoops() {
+    this.engineSurge = 0;
     for (const id of LOOP_IDS) { this.levels[id] = 0; this.backend.loop(id, 0, 1, false); }
     this.backend.music({ gain: 0, bpm: this.musicBpm, running: false });
   }
   reset() {
     this.maxEventDelayMs = 0; this.eventsPlayed = 0; this.burstQuality = 'good';
-    this.stopEffects(); this.cueTurns = { charged: -1, releaseReady: -1 }; this.countdown = 0;
+    this.engineSurge = 0;
+    this.stopEffects(); this.cueTurns = { queueCatch: -1, charged: -1, releaseReady: -1, regripReady: -1 }; this.countdown = 0;
     this.tireState = 'rolling'; this.tireIntensity = this.tireStress = this.tireAge = this.hardTime = this.hardPeak = this.skidDuck = 0;
     this.biteAfter = this.gripAfter = this.clock; this.crashAt = -Infinity; this.crashCarry = {};
     // Music position, tempo and current bus gains survive retry; ease back instead of restarting.
@@ -171,9 +176,14 @@ export class AudioController {
       this.levels.tension = 0; this.backend.loop('tension', 0, 1, false);
     }
     this.voices = this.voices.filter(v => {
-      if (v.end <= this.clock || (v.followBurst && s.burstRemaining <= 0)) { v.voice.stop(); return false; } return true;
+      const outlivedGrip = v.heldTurn !== undefined && (!s.swing.engaged || s.swing.turnId !== v.heldTurn);
+      const outlivedAlignment = v.heldTurn !== undefined && v.cue === 'releaseReady' && !s.swing.releaseReady;
+      if (v.end <= this.clock || outlivedGrip || outlivedAlignment || (v.followBurst && s.burstRemaining <= 0)) {
+        v.voice.stop(); return false;
+      }
+      return true;
     });
-    this.ducks = this.ducks.filter(d => d.source !== 'burst' || s.burstRemaining > 0 || s.phase !== 'playing');
+    this.ducks = this.ducks.filter(d => !isLaunchCue(d.source) || s.burstRemaining > 0 || s.phase !== 'playing');
     const countdown = s.phase === 'paused' ? Math.ceil(s.resumeCountdown) : 0;
     if (countdown > 0 && countdown !== this.countdown) this.cue('countdown', 1, true);
     if (this.countdown > 0 && s.phase === 'playing') this.cue('go');
@@ -190,6 +200,10 @@ export class AudioController {
     this.updateBuses(dt);
     const tireEnvelope = this.tireState === 'rolling' ? 0 : this.tireState === 'recovery' ? 1 - clamp(this.tireAge / .22) : 1;
     const target = mixTargets(s, this.tireIntensity * tireEnvelope, this.tireStress * tireEnvelope);
+    const launchUnderPower = s.burstRemaining > 0 || (s.swing.releaseKick?.remaining ?? 0) > 0;
+    const surge = s.phase === 'playing' && effectsAudible && launchUnderPower
+      ? clamp((s.speed / Math.max(1, s.paceSpeed) - 1) / OVERDRIVE_SPEED_RATIO) : 0;
+    this.engineSurge = approach(this.engineSurge, surge, dt, surge > this.engineSurge ? .055 : .12);
     for (const id of LOOP_IDS) {
       let value = target[id] * s.settings.sfxVolume;
       if (id === 'road') value *= dbGain(this.skidDuck * 2); // Together with engine bus: at most -6 dB.
@@ -202,7 +216,7 @@ export class AudioController {
         this.levels[id] = id.startsWith('tire') ? value : approach(this.levels[id], value, dt, .1);
       }
       if (!effectsAudible) this.levels[id] = 0;
-      const rate = id.startsWith('engine') ? .94 + pace(s.speed) * .12 + (s.burstRemaining > 0 ? .04 : 0)
+      const rate = id.startsWith('engine') ? .94 + pace(s.speed) * .12 + this.engineSurge * .105
         : id === 'tension' ? .94 + s.swing.tension * .1 : 1;
       this.backend.loop(id, this.levels[id], rate, effectsAudible && (this.levels[id] > .001 || value > 0));
     }
@@ -219,23 +233,63 @@ export class AudioController {
     if (event.runId !== state.runId || state.elapsed - event.time > .16 || !this.foreground || state.phase === 'paused') return false;
     if ((state.phase === 'crashing' || state.phase === 'gameOver') && event.type !== 'crash') return false;
     this.maxEventDelayMs = Math.max(this.maxEventDelayMs, Math.max(0, state.elapsed - event.time) * 1000);
-    if (event.type === 'charged' || event.type === 'releaseReady') {
-      if (this.cueTurns[event.type] === event.turnId) return false;
-      this.cueTurns[event.type] = event.turnId;
-      if (event.type === 'charged' && state.swing.releaseReady) return false;
-      return this.cue(event.type);
+    if (event.type === 'queueCatch') {
+      if (this.cueTurns.queueCatch === event.turnId || !this.cue('queueCatch')) return false;
+      this.cueTurns.queueCatch = event.turnId;
+      return true;
     }
+    if (event.type === 'charged' || event.type === 'releaseReady') {
+      // A catch-up frame can contain a timing cue and the release that ended it.
+      if (!state.swing.engaged || state.swing.turnId !== event.turnId) return false;
+      const ready = state.swing.releaseReady && state.swing.chargedTime >= CHARGE_SECONDS;
+      if (event.type === 'releaseReady' && (!ready || !!event.regrip !== state.swing.regripReadyCue)) return false;
+      const cue = event.type === 'releaseReady' && event.regrip ? 'regripReady' : event.type;
+      if (this.cueTurns[cue] === event.turnId) return false;
+      this.cueTurns[cue] = event.turnId;
+      if (event.type === 'charged' && ready) return false;
+      return this.cue(event.type, 1, false, undefined, event.turnId);
+    }
+    if (event.type === 'goldLine') return this.cue('go', .78, false, event.overdrive ? semitones(2) : 1);
+    if (event.type === 'goldNearMiss') return this.cue('tireGrip', .52);
+    if (event.type === 'carry') return event.recovered ? this.cue('tireGrip', .65) : false;
     if (event.type === 'turn') {
       this.burstQuality = event.result.quality;
-      return !event.result.slingshot && event.result.quality === 'perfect' ? this.cue('perfect') : false;
+      return !event.result.slingshot && event.result.quality === 'perfect'
+        ? this.cue('perfect', 1, false, event.result.missedOverdrive ? semitones(-2) : undefined) : false;
     }
-    if (event.type === 'burst' && state.burstRemaining <= 0) return false;
-    if (event.type === 'release') return event.canceled ? false : this.cue('release', .4 + .6 * event.tension);
-    if (event.type === 'crash') { this.stopEffects(); return this.cue('crash', .78 + .22 * this.tireIntensity); }
+    if ((event.type === 'burst' || event.type === 'overdrive') && state.burstRemaining <= 0) return false;
+    // Tether plays the recorded clasp once when it returns to the car socket.
+    if (event.type === 'overdrive') {
+      if (event.tripleLink) return this.cue('tripleLink', 1, false, semitones(4));
+      const played = this.cue('overdrive', 1, false, semitones(4));
+      if (played && event.comeback) this.cue('perfect', .94, false, semitones(3));
+      else if (played && !event.extended) this.cue('go', .68);
+      return played;
+    }
+    if (event.type === 'burst') {
+      const strength = event.linked || event.recovered || event.comeback ? 1 : .88 + .12 * (event.precision ?? 0);
+      const rate = event.launchStep === 2 ? semitones(2) : 1;
+      return this.cue(event.linked ? 'linkedLaunch' : 'burst', strength, false, rate);
+    }
+    if (event.type === 'attach' && event.recovery) return this.cue('recoveryAttach', 1, false, .95);
+    if (event.type === 'attach' && event.carryLoad && state.swing.engaged && state.swing.turnId === event.turnId)
+      return this.cue('loadedAttach', .84 + .16 * event.carryLoad, false, .99 - .04 * event.carryLoad);
+    if (event.type === 'release') {
+      // Also handle a release and a regrip of the same cable in one render frame.
+      this.voices = this.voices.filter(v => {
+        if (v.heldTurn !== event.turnId) return true;
+        v.voice.stop(); return false;
+      });
+      if (event.canceled) return false;
+      const regripped = state.swing.engaged && state.swing.turnId === event.turnId;
+      const aligned = event.charged && event.aligned && !regripped;
+      return this.cue(aligned ? 'alignedRelease' : 'release', .4 + .6 * event.tension);
+    }
+    if (event.type === 'crash') { this.stopEffects(); return this.cue('crash', .34 + .34 * clamp(Math.abs(state.lateralVelocity)/8) + .25 * pace(state.speed)); }
     if (event.type === 'practiceComplete') return this.cue(event.success ? 'chapter' : 'results');
     return this.cue(event.type);
   }
-  cue(id: CueId, strength = 1, allowPaused = false) {
+  cue(id: CueId, strength = 1, allowPaused = false, rateOverride?: number, heldTurn?: number) {
     const s = this.state;
     if (this.disposed || !this.foreground || !this.unlocked || !s?.settings.sound || s.settings.effectsEnabled === false || s.settings.sfxVolume <= 0
       || (s.phase === 'paused' && !allowPaused)) return false;
@@ -252,25 +306,32 @@ export class AudioController {
     const variation = this.variants[id] ?? 0; this.variants[id] = variation + 1;
     const clip = def.clips[id === 'burst' ? (this.burstQuality === 'perfect' ? 1 : 0) : variation % def.clips.length];
     const mechanical = def.clips.length > 1 && id !== 'burst' ? [1, .95, 1.05][variation % 3] : 1;
-    const rate = mechanical * (id === 'perfect' || id === 'burst' ? 2 ** (Math.min(4, Math.max(0, (s.combo ?? 1) - 1)) / 12) : 1);
+    const turnRate = id === 'perfect' ? semitones(Math.min(4, Math.max(0, (s.combo ?? 1) - 1))) : 1;
+    const rate = mechanical * (rateOverride ?? turnRate);
     // Submit group attenuation before starting the attack, including native players.
     const previousBusGains = { ...this.busGains };
+    const previousDucks = this.ducks;
     let duck: DuckRequest | undefined;
-    if (id === 'releaseReady') duck = { source: id, db: { music: 7, tires: 4, engine: 3 }, holdUntil: this.clock + .12, recovery: .18 };
-    if (id === 'burst') duck = { source: id, db: { music: 5, tires: 6 }, holdUntil: this.clock + .3, recovery: .3 };
+    if (id === 'charged') duck = { source: id, db: { tires: 3 + this.tireIntensity * 5 }, holdUntil: this.clock + .065, recovery: .13 };
+    if (id === 'releaseReady') duck = { source: id, db: { music: 7, tires: 4 + this.tireIntensity * 6, engine: 3 }, holdUntil: this.clock + .12, recovery: .18 };
+    if (id === 'alignedRelease') duck = { source: id, db: { tires: 4 }, holdUntil: this.clock + .07, recovery: .12 };
+    if (id === 'closeCall') duck = { source: id, db: { tires: 4 }, holdUntil: this.clock + .06, recovery: .14 };
+    if (id === 'overdrive' || id === 'tripleLink') duck = { source: id, db: { music: 5, tires: 8 }, holdUntil: this.clock + .38, recovery: .36 };
+    if (id === 'burst' || id === 'linkedLaunch') duck = { source: id, db: { music: 5, tires: 6 }, holdUntil: this.clock + .3, recovery: .3 };
     if (id === 'crash') duck = { source: id, db: { music: s.phase === 'crashing' ? this.crashDip : 2 }, holdUntil: this.clock + .1, recovery: .35 };
     if (duck) { this.ducks = this.ducks.filter(d => d.source !== id); this.ducks.push(duck); this.updateBuses(0, true); }
     const gain = def.gain * clamp(strength) * s.settings.sfxVolume;
     const voice = this.backend.play(clip.id, gain, rate, def.bus);
     if (!voice) {
       if (duck) {
-        this.ducks = this.ducks.filter(d => d !== duck); this.busGains = previousBusGains;
+        this.ducks = previousDucks; this.busGains = previousBusGains;
         for (const bus of BUS_IDS) this.backend.bus(bus, this.busGains[bus], .008);
       }
       return false;
     }
     this.eventsPlayed++;
-    this.voices.push({ voice, followBurst: id === 'burst' && !allowPaused && s.phase === 'playing', priority: def.priority, cue: id, end: this.clock + clip.duration / rate + .04 });
+    this.voices.push({ voice, followBurst: isLaunchCue(id) && !allowPaused && s.phase === 'playing', priority: def.priority,
+      cue: id, end: this.clock + clip.duration / rate + .04, heldTurn });
     return true;
   }
   diagnostics() {

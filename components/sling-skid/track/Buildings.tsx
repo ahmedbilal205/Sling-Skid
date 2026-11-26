@@ -29,7 +29,7 @@ export default function Buildings({ buildings, low }: { buildings: BuildingPlace
     if (!library) return;
     const state = getGameRuntimeState();
     if (usePresentationStore.getState().buildingsStatus !== 'ready') usePresentationStore.getState().setBuildingsStatus('ready');
-    if (state.phase !== 'paused' && !state.settings.reducedMotion && !low) animateWindmills(library, delta, true);
+    if (state.phase !== 'paused' && !state.settings.reducedMotion) animateWindmills(library, delta, true);
   });
   return <group>{library?.pools.map(pool => <primitive key={pool.uuid} object={pool} dispose={null} />)}</group>;
 }

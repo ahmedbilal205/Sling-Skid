@@ -16,7 +16,7 @@ export const CHAPTERS = [
 ] as const;
 export interface PlayerProfile {
   version: 1;
-  best: { score: number; distance: number; chain: number; slingshots: number };
+  best: { bends: number; overdrives: number; score: number; distance: number; chain: number; slingshots: number };
   lifetime: { turns: number; perfect: number; slingshots: number };
   chapters: number[][];
   vehicleAccent: VehicleAccent;
@@ -26,7 +26,7 @@ export interface PlayerProfile {
   settings: GameSettings;
 }
 export function defaultProfile(): PlayerProfile {
-  return { version: 1, best: { score: 0, distance: 0, chain: 0, slingshots: 0 }, lifetime: { turns: 0, perfect: 0, slingshots: 0 },
+  return { version: 1, best: { bends: 0, overdrives: 0, score: 0, distance: 0, chain: 0, slingshots: 0 }, lifetime: { turns: 0, perfect: 0, slingshots: 0 },
     chapters: CHAPTERS.map(() => [0, 0, 0]), vehicleAccent: 'original', cableStyle: 'original', practiceCompleted: [false, false, false],
     teachingStage: 0, settings: { ...DEFAULT_SETTINGS } };
 }
@@ -45,7 +45,8 @@ export function parseProfile(text: string | null): PlayerProfile | null {
     const raw = JSON.parse(text);
     if (!raw || raw.version !== 1 || !raw.best || !raw.lifetime || !Array.isArray(raw.chapters)) return null;
     const p = defaultProfile();
-    for (const key of ['score', 'distance', 'chain', 'slingshots'] as const) p.best[key] = count(raw.best[key]);
+    for (const key of ['bends', 'overdrives', 'score', 'distance', 'chain', 'slingshots'] as const) p.best[key] = count(raw.best[key]);
+    p.best.bends = Math.max(p.best.bends, p.best.chain);
     for (const key of ['turns', 'perfect', 'slingshots'] as const) p.lifetime[key] = count(raw.lifetime[key]);
     let unlocked = true;
     p.chapters = CHAPTERS.map((chapter, i) => {

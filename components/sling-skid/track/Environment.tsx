@@ -2,10 +2,13 @@
 /* eslint-disable react-hooks/immutability -- Three owns mutable GPU objects updated by effects and frame callbacks. */
 
 /* eslint-disable react/no-unknown-property */
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three/webgpu';
-import { PALETTE } from '../store/constants';
+import { pastureMaterial } from './surfaces';
+import { roadLight } from '../scene/roadLight';
+import { district, FLOCK_RADIUS } from './roadsidePlacement';
 import { getGameRuntimeState, useGameStore } from '../store/gameStore';
 import { segmentRandom } from '../store/random';
 import { distanceToSegment, segmentLength, segmentPose } from './roadMath';
@@ -13,12 +16,14 @@ import { useLowQuality } from '../scene/quality';
 import { useVisibleTrack } from './useVisibleTrack';
 import Trees from './Trees';
 import Buildings from './Buildings';
-import { createBuildingPlacements } from './buildingPlacement';
+import Roadside from './Roadside';
+import { sceneryNeighborhood, visibleScenery } from './visibleScenery';
 import { createTreePlacements } from './treePlacement';
 import { distanceToSlingSweep } from './slingClearance';
+import { stationPosition } from './stationPlacement';
 
 type Prop = { x: number; z: number; scale: number; heading: number; kind: number };
-type Shape = 'patch' | 'bush' | 'rock' | 'post' | 'rail' | 'sign' | 'chevron';
+type Shape = 'patch' | 'bush' | 'rock' | 'post' | 'sign' | 'chevron';
 function Instances({ props, shape, color, low }: { props: Prop[]; shape: Shape; color: string; low: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -35,7 +40,6 @@ function Instances({ props, shape, color, low }: { props: Prop[]; shape: Shape; 
       if (shape === 'bush') { y = 0.55; sx = 1.3; sy = 0.9; sz = 1; }
       if (shape === 'rock') { y = 0.35; sx = 0.85; sy = 0.6; sz = 1.1; }
       if (shape === 'post') { y = 0.75; sx = 0.16; sy = 1.5; sz = 0.16; }
-      if (shape === 'rail') { y = 0.9; sx = 3.6; sy = 0.13; sz = 0.11; }
       if (shape === 'sign') { y = 1.65; sx = 1.25; sy = 0.72; sz = 0.11; }
       if (shape === 'chevron') { y = 1.65; sx = 0.16; sy = 0.44; sz = 0.15; dummy.rotation.z = prop.kind === 7 ? Math.PI / 4 : -Math.PI / 4; }
       dummy.position.set(prop.x, y * prop.scale, prop.z);
@@ -52,9 +56,16 @@ function Instances({ props, shape, color, low }: { props: Prop[]; shape: Shape; 
 }
 export default function Environment() {
   const ground = useRef<THREE.Mesh>(null);
+  const grass = useMemo(() => pastureMaterial(), []);
+  const field = useGameStore(state => roadLight(state).field);
+  useLayoutEffect(() => grass.setPalette(field), [field, grass]);
+  useEffect(() => () => grass.material.dispose(), [grass]);
   const visible = useVisibleTrack();
   const seed = useGameStore(s => s.seed);
   const low = useLowQuality();
+  // Check adjacent hidden roads before their props enter the camera.
+  const neighborhood = useGameStore(useShallow(sceneryNeighborhood));
+  const { kit, flocks, houses } = useMemo(() => visibleScenery(visible, neighborhood, seed), [visible, neighborhood, seed]);
   const props = useMemo(() => {
     const result: Prop[] = [];
     for (const segment of visible) {
@@ -67,17 +78,22 @@ export default function Environment() {
           const x = pose.x - Math.sin(pose.heading) * offset;
           const z = pose.z + Math.cos(pose.heading) * offset;
           if (visible.some(road => distanceToSegment({ x, z }, road) < 8)) continue;
-          if (visible.some(road => road.type === 'arc' && Math.hypot(x - road.center.x, z - road.center.z) < 5)) continue;
+          if (visible.some(road => {
+            if (road.type !== 'arc') return false;
+            const station = stationPosition(road);
+            return Math.hypot(x - station.x, z - station.z) < 5;
+          })) continue;
           const r = random();
           const kind = r < 0.44 ? 0 : r < 0.72 ? 1 : r < 0.94 ? 2 : 3;
           if (kind === 3 && Math.abs(offset) < 23) continue;
           result.push({ x, z, scale: 0.7 + random() * 0.65, heading: pose.heading, kind });
         }
       }
-      if (segment.type === 'straight' && segment.id % 4 === 0) {
-        for (let distance = 3; distance < length - 3; distance += 3.5) {
-          const p = segmentPose(segment, distance);
-          result.push({ x: p.x - Math.sin(p.heading) * 7, z: p.z + Math.cos(p.heading) * 7, scale: 1, heading: p.heading, kind: 4 });
+      if (segment.type === 'straight' && district(segment.bendCount ?? 0,seed) === 1) {
+        const offset = segment.id % 4 === 0 ? 18 : -18;
+        for (let d = 4; d < length-4; d+=2.35) {
+          const p = segmentPose(segment,d), x=p.x-Math.sin(p.heading)*offset, z=p.z+Math.cos(p.heading)*offset;
+          if (!visible.some(r => distanceToSegment({x,z},r)<10)) result.push({x,z,scale:.9,heading:p.heading,kind:1});
         }
       }
       if (segment.type === 'arc') {
@@ -91,14 +107,16 @@ export default function Environment() {
     }
     return result;
   }, [visible, seed]);
-  const houses = useMemo(() => createBuildingPlacements(visible, seed), [visible, seed]);
   const openProps = useMemo(() => props.filter(p =>
-    (p.kind !== 1 && p.kind !== 2 || houses.every(house => Math.hypot(p.x - house.x, p.z - house.z) > house.radius + p.scale * 1.5)) &&
-    visible.every(road => road.type !== 'arc' || distanceToSlingSweep(p, road) > p.scale * (p.kind === 4 ? 1.9 : 1.5))), [props, houses, visible]);
+    (p.kind !== 1 && p.kind !== 2 || (
+      houses.every(house => Math.hypot(p.x - house.x, p.z - house.z) > house.radius + p.scale * 1.5) &&
+      flocks.every(flock => Math.hypot(p.x - flock.x, p.z - flock.z) > FLOCK_RADIUS + p.scale)
+    )) && visible.every(road => road.type !== 'arc' || distanceToSlingSweep(p, road) > p.scale * 1.5)), [props, houses, visible, flocks]);
   const bushes = useMemo(() => openProps.filter(p => p.kind === 1), [openProps]);
   const rocks = useMemo(() => openProps.filter(p => p.kind === 2), [openProps]);
-  const trees = useMemo(() => createTreePlacements(visible, seed, houses), [visible, seed, houses]);
-  const fences = useMemo(() => openProps.filter(p => p.kind === 4), [openProps]);
+  const trees = useMemo(() => createTreePlacements(visible, seed, [...houses, ...kit.map(p => ({
+    x: p.x, z: p.z, radius: p.kind === 'sheep' ? FLOCK_RADIUS : 1.85,
+  }))]), [visible, seed, houses, kit]);
   const signs = useMemo(() => openProps.filter(p => p.kind === 5), [openProps]);
   // A two-stroke chevron on each sign, offset toward the road-facing surface.
   const arrows = useMemo(() => signs.flatMap(p => [7, 8].map(kind => ({ ...p, kind,
@@ -110,14 +128,13 @@ export default function Environment() {
     ground.current?.position.set(s.carX, 0.01, s.carZ);
   });
   return <group>
-    <mesh ref={ground} rotation-x={-Math.PI / 2} receiveShadow><planeGeometry args={[900, 900]} /><meshLambertMaterial color={PALETTE.grass} /></mesh>
+    <mesh ref={ground} rotation-x={-Math.PI / 2} receiveShadow material={grass.material}><planeGeometry args={[900, 900]} /></mesh>
     <Instances props={bushes} shape="patch" color="#819451" low={low} />
     <Trees trees={trees} low={low} />
     <Instances props={bushes} shape="bush" color="#90a65e" low={low} />
     <Instances props={rocks} shape="rock" color="#a7ae92" low={low} />
     <Buildings buildings={houses} low={low} />
-    <Instances props={fences} shape="post" color="#e2d3a4" low={low} />
-    <Instances props={fences} shape="rail" color="#d7c59a" low={low} />
+    <Roadside segments={visible} items={kit} />
     <Instances props={signs} shape="post" color="#8c8f72" low={low} />
     <Instances props={signs} shape="sign" color="#f2d180" low={low} />
     <Instances props={arrows} shape="chevron" color="#355047" low={low} />

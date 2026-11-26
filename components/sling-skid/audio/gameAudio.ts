@@ -1,5 +1,6 @@
 import { getGameRuntimeState } from '../store/gameStore';
 import type { GameEvent } from '../store/types';
+import { queuedAnchor } from '../track/roadMath';
 import { createAudioBackend } from './audioBackend';
 import { AudioController } from './AudioController';
 import type { CueId } from './audioTypes';
@@ -44,7 +45,14 @@ export function syncGameAudio(delta = 0) {
   if (session.driver.finished) stopAudioComparison();
 }
 export function handleGameAudioEvent(event: GameEvent) {
-  return comparison ? false : controller?.event(event, getGameRuntimeState()) ?? false;
+  if (comparison || !controller) return false;
+  const state = getGameRuntimeState();
+  if (event.type === 'queueCatch') {
+    const queued = queuedAnchor(state);
+    // Skip a canceled press or a catch close enough to hear the actual latch.
+    if (queued?.id !== event.turnId || queued.startS - state.pathS < state.speed * .18) return false;
+  }
+  return controller.event(event, state);
 }
 export function setGameAudioForeground(active: boolean) {
   foreground = active;
@@ -54,6 +62,9 @@ export function setGameAudioForeground(active: boolean) {
 }
 export function playUiSound() { unlockGameAudio(); syncGameAudio(); (comparison?.audio ?? controller)?.cue('click', 1, true); requestGameHaptic(1, true); }
 export function playProgressSound(cue: 'personalBest' | 'chapter' | 'results') { syncGameAudio(); controller?.cue(cue); }
+export function playMechanicalCue(id: 'clasp' | 'propImpact', strength: number) {
+  if (!comparison) controller?.cue(id,strength);
+}
 export function auditionGameSound(cue: CueId) {
   if (__DEV__) { unlockGameAudio(); syncGameAudio(); (comparison?.audio ?? controller)?.cue(cue, 1, true); }
 }

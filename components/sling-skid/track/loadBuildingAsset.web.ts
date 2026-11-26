@@ -2,9 +2,12 @@
 import { Asset } from 'expo-asset';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export async function loadBuildingAsset() {
-  const asset = Asset.fromModule(require('../../../assets/models/countryside_buildings.glb'));
+async function loadModel(id: number) {
+  const asset = Asset.fromModule(id);
   const response = await fetch(asset.uri);
-  if (!response.ok) throw new Error(`Building download failed (${response.status})`);
+  if (!response.ok) throw new Error(`Model download failed (${response.status})`);
   return (await new GLTFLoader().parseAsync(await response.arrayBuffer(), '')).scene;
 }
+
+export const loadBuildingAsset = () => loadModel(require('../../../assets/models/countryside_buildings.glb'));
+export const loadRoadsideAsset = () => loadModel(require('../../../assets/models/roadside.glb'));

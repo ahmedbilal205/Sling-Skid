@@ -156,8 +156,11 @@ test('web bus attenuation routes effects independently and missing effects do no
   const rig = webRig(t, { missing: 'engineLow.wav' }), b = rig.backend; await b.prepare(); await b.unlock(); await flush();
   assert.equal(b.diagnostics().loaded, 2); assert.equal(b.diagnostics().failed, 1);
   b.music({ gain: .3, bpm: 110, running: true });
-  b.bus('music', .4, .01); b.bus('sling', .8, 0); b.play('attach0', .5, 1, 'sling');
-  const effect = rig.nodes.find(node => node.buffer); assert.equal(effect.to.to.gain.value, .8);
+  const effectRate = 2 ** (2 / 12);
+  b.bus('music', .4, .01); b.bus('sling', .8, 0); b.play('attach0', .5, effectRate, 'sling');
+  const effect = rig.nodes.find(node => node.buffer);
+  assert.equal(effect.to.to.gain.value, .8);
+  assert.equal(effect.playbackRate.value, effectRate);
   assert.equal(rig.nodes.find(node => node.element).to.to.gain.value, .4);
   assert.ok(rig.media.some(player => !player.paused));
 });

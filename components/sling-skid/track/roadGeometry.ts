@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { CarPose } from '../store/types';
 
-// The 12-segment visible horizon currently needs fewer than 460 samples.
+// Keeps headroom for the wide high-speed links in the 12-segment visible horizon.
 // Keep the geometry AND its attributes alive as the horizon moves. In Three r183,
 // disposing replaced geometry can consult the render object's *new* attributes.
 export const ROAD_POINT_CAPACITY = 1024;
@@ -9,6 +9,7 @@ export const ROAD_POINT_CAPACITY = 1024;
 export function createRoadBand(capacity = ROAD_POINT_CAPACITY) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(capacity * 6), 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(capacity * 4), 2).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(capacity * 6), 3).setUsage(THREE.DynamicDrawUsage));
   const normals = new Float32Array(capacity * 6);
   for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
@@ -28,6 +29,7 @@ export function createRoadBand(capacity = ROAD_POINT_CAPACITY) {
 export function updateRoadBand(geometry: THREE.BufferGeometry, points: CarPose[], offset: number,
   width: number, y: number, textured = false) {
   const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const uvs = geometry.getAttribute('uv') as THREE.BufferAttribute;
   const colors = geometry.getAttribute('color') as THREE.BufferAttribute;
   if (points.length * 2 > positions.count) throw new RangeError('Visible road exceeds its geometry capacity');
   const box = geometry.boundingBox!;
@@ -38,6 +40,7 @@ export function updateRoadBand(geometry: THREE.BufferGeometry, points: CarPose[]
     for (let side = 0; side < 2; side++) {
       const d = offset + (side === 0 ? 1 : -1) * width / 2;
       const x = p.x - Math.sin(p.heading) * d, z = p.z + Math.cos(p.heading) * d;
+      uvs.setXY(i*2+side,x*.25,z*.25);
       positions.setXYZ(i * 2 + side, x, y, z);
       const value = textured ? 0.94 + Math.sin(p.x * 1.9 + p.z * 2.3 + side * 4) * 0.045 : 1;
       colors.setXYZ(i * 2 + side, value, value, value);
@@ -45,6 +48,7 @@ export function updateRoadBand(geometry: THREE.BufferGeometry, points: CarPose[]
       box.max.x = Math.max(box.max.x, x); box.max.z = Math.max(box.max.z, z);
     }
   }
+  uvs.needsUpdate = true;
   // Bounds must exclude unused capacity and samples from the previous horizon.
   if (points.length) {
     box.min.y = y; box.max.y = y;

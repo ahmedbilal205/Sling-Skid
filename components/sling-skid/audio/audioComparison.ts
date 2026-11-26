@@ -1,5 +1,6 @@
 /** Audio-only storyboard. It never reads or writes gameplay state or RNG. */
-import type { GameEventPayload, GameSettings, SwingState } from '../store/types';
+import type { GameEventPayload, GameSettings } from '../store/types';
+import { emptySwing } from '../store/gameEngine';
 import type { AudioState } from './audioTypes';
 import { createArc, createStraight } from '../track/trackGenerator';
 
@@ -19,29 +20,25 @@ const sections = [
   [38, 'Impact and settling'], [38.8, 'Results · groove eases'], [42, 'Retry · same musical phrase'],
 ] as const;
 const result = (turnId: number, quality: 'good' | 'perfect', slingshot = false): GameEventPayload => ({
-  type: 'turn', result: { turnId, quality, slingshot, points: slingshot ? 500 : 100, exitAngle: .02, centralRatio: .9 },
+  type: 'turn', result: { turnId, quality, slingshot, launchPrecision: 0, overdrive: false, overdriveExtended: false, linkedLaunch: false, tripleLink: false,
+    points: slingshot ? 500 : 100, exitAngle: .02, centralRatio: .9 },
 });
 export const COMPARISON_EVENTS: readonly { time: number; payload: GameEventPayload }[] = [
-  { time: 6, payload: { type: 'attach' } }, { time: 8, payload: { type: 'charged', turnId: 1 } },
+  { time: 6, payload: { type: 'attach', turnId: 1 } }, { time: 8, payload: { type: 'charged', turnId: 1 } },
   { time: 9.4, payload: { type: 'releaseReady', turnId: 1 } },
-  { time: 10, payload: { type: 'release', tension: .48, canceled: false } }, { time: 10.15, payload: result(1, 'good') },
-  { time: 14, payload: { type: 'attach' } }, { time: 16.3, payload: { type: 'charged', turnId: 2 } },
+  { time: 10, payload: { type: 'release', turnId: 1, tension: .48, charged: false, canceled: false } }, { time: 10.15, payload: result(1, 'good') },
+  { time: 14, payload: { type: 'attach', turnId: 2 } }, { time: 16.3, payload: { type: 'charged', turnId: 2 } },
   { time: 18.2, payload: { type: 'releaseReady', turnId: 2 } },
-  { time: 19, payload: { type: 'release', tension: .85, canceled: false } }, { time: 19.2, payload: result(2, 'perfect') },
-  { time: 25, payload: { type: 'attach' } }, { time: 27, payload: { type: 'charged', turnId: 3 } },
+  { time: 19, payload: { type: 'release', turnId: 2, tension: .85, charged: false, canceled: false } }, { time: 19.2, payload: result(2, 'perfect') },
+  { time: 25, payload: { type: 'attach', turnId: 3 } }, { time: 27, payload: { type: 'charged', turnId: 3 } },
   { time: 28.4, payload: { type: 'releaseReady', turnId: 3 } },
-  { time: 29, payload: { type: 'release', tension: 1, canceled: false } },
+  { time: 29, payload: { type: 'release', turnId: 3, tension: 1, charged: true, canceled: false, aligned: true } },
   { time: 29.1, payload: result(3, 'perfect', true) }, { time: 29.1, payload: { type: 'burst' } },
-  { time: 35, payload: { type: 'attach' } }, { time: 37, payload: { type: 'charged', turnId: 4 } },
+  { time: 35, payload: { type: 'attach', turnId: 4 } }, { time: 37, payload: { type: 'charged', turnId: 4 } },
   { time: 38, payload: { type: 'crash', cause: 'outside' } }, { time: 42, payload: { type: 'start' } },
 ];
 export function comparisonSection(time: number) {
   return [...sections].reverse().find(([start]) => time >= start)?.[1] ?? sections[0][1];
-}
-function emptySwing(): SwingState {
-  return { engaged: false, anchorIndex: -1, turnId: -1, tension: 0, zoneProgress: 0, cornerProgress: 0,
-    turnTime: 0, centralTime: 0, chargedTime: 0, releaseCandidate: false, releaseWindow: false,
-    releaseReady: false, chargedCueSent: false, readyCueSent: false, slip: 0, radialError: 0, lineState: 'neutral', quality: 'none' };
 }
 export function comparisonState(time: number, settings: GameSettings, runId = -100): AudioState {
   const t = Math.min(COMPARISON_DURATION, Math.max(0, time));

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { usePresentationStore } from '../scene/presentationStore';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CHAPTERS, activeChapter, chapterComplete, cosmeticUnlocked } from '../profile/profile';
 import { equipCosmetic, useProfileStore } from '../profile/profileStore';
@@ -11,7 +11,9 @@ import GameButton from './GameButton';
 import { UI, uiStyles } from './styles';
 
 export default function ProgressGarage({ ready }: { ready: boolean }) {
-  const [open, setOpen] = useState(false);
+  const open = usePresentationStore(s => s.garageOpen);
+  const setOpen = (garageOpen: boolean) => usePresentationStore.setState({garageOpen});
+  const {width,height} = useWindowDimensions(), landscape = width > height;
   const profile = useProfileStore(s => s.profile), unavailable = useProfileStore(s => s.saveUnavailable);
   const reduced = useGameStore(s => s.settings.reducedMotion);
   const insets = useSafeAreaInsets();
@@ -19,13 +21,15 @@ export default function ProgressGarage({ ready }: { ready: boolean }) {
   return <>
     <GameButton label="Progress & Garage" secondary onPress={() => setOpen(true)} />
     <Modal visible={open} transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={() => { playUiSound(); setOpen(false); }}>
-      <View style={[styles.overlay, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]} role="dialog" accessibilityViewIsModal>
-        <View style={styles.panel}>
+      <View style={[styles.overlay, landscape && {alignItems:'flex-end'}, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]} role="dialog" accessibilityViewIsModal>
+        <View style={[styles.panel,{maxHeight:landscape ? '100%' : '58%', maxWidth:landscape ? width*.46 : 440}]}>
+          <View style={styles.header}><Text style={styles.title}>Progress & Garage</Text>
+            <Pressable accessibilityRole="button" onPress={() => {playUiSound(); setOpen(false);}} style={styles.done}><Text style={styles.value}>Done</Text></Pressable></View>
           <ScrollView contentContainerStyle={styles.content}>
-            <Text style={uiStyles.eyebrow}>YOUR COUNTRY MILES</Text><Text style={styles.title}>Progress & Garage</Text>
-            <Text style={uiStyles.body}>Best {profile.best.score.toLocaleString()} · {profile.best.distance.toLocaleString()} m · {profile.best.chain} turn chain · {profile.best.slingshots} slingshots</Text>
+            <Text style={uiStyles.body}>Best {profile.best.bends} bends · {profile.best.overdrives} Overdrives · {profile.best.score.toLocaleString()} pts · {profile.best.distance.toLocaleString()} m · {profile.best.chain} turn chain · {profile.best.slingshots} slingshots</Text>
             <Text style={styles.muted}>{profile.lifetime.turns.toLocaleString()} turns · {profile.lifetime.perfect.toLocaleString()} Perfect · {profile.lifetime.slingshots.toLocaleString()} slingshots, all time</Text>
             {unavailable && <Text style={styles.notice}>Saving is unavailable right now. Your progress stays available during this session.</Text>}
+            {current < 0 && <Text style={styles.cardTitle}>All chapters complete · Garage collection unlocked</Text>}
             {CHAPTERS.map((chapter, index) => {
               const complete = chapterComplete(profile, index), locked = current >= 0 && index > current;
               return <View key={chapter.title} style={[styles.card, locked && { opacity: .6 }]}>
@@ -52,7 +56,6 @@ export default function ProgressGarage({ ready }: { ready: boolean }) {
               disabled={!ready}
               label={`${index + 1}. ${lesson.title}${profile.practiceCompleted[index] ? ' ✓' : ''}`}
               onPress={() => { setOpen(false); useGameStore.getState().startPractice(index as LessonId); }} />)}
-            <GameButton label="Done" style={{ marginTop: 16 }} onPress={() => setOpen(false)} />
           </ScrollView>
         </View>
       </View>
@@ -60,9 +63,11 @@ export default function ProgressGarage({ ready }: { ready: boolean }) {
   </>;
 }
 const styles = StyleSheet.create({
-  overlay: { flex: 1, paddingHorizontal: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(10,24,20,.78)' },
+  overlay: { flex: 1, paddingHorizontal: 20, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: 'transparent' },
   panel: { width: '100%', maxWidth: 440, maxHeight: '100%', borderRadius: 24, overflow: 'hidden', backgroundColor: UI.ink },
-  content: { padding: 22, gap: 10 }, title: { color: UI.cream, fontSize: 28, fontWeight: '900' },
+  header: {flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingHorizontal:18,paddingTop:8},
+  done: {minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},
+  content: { padding: 18, gap: 10 }, title: { color: UI.cream, fontSize: 28, fontWeight: '900' },
   muted: { color: UI.muted, fontSize: 12, lineHeight: 18 }, notice: { color: UI.cream, fontSize: 13, lineHeight: 19 },
   card: { padding: 15, borderRadius: 16, backgroundColor: 'rgba(255,242,212,.06)', gap: 8, marginTop: 6 },
   cardTitle: { color: UI.cream, fontSize: 17, fontWeight: '800' }, goal: { flexDirection: 'row', gap: 10, alignItems: 'center' },

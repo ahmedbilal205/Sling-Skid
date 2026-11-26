@@ -25,7 +25,10 @@ export function bindCarRig(scene: THREE.Group) {
   const body = node('BodyPivot');
   return { scene, body, bodyRestY: body.position.y, socket: node('TetherSocket'),
     wheelRadius: Number(node('PoliceCar').userData.wheelRadius) || 0.278,
-    wheels: wheelNames.map(name => ({ steer: node(`Steer_${name}`), spin: node(`Wheel_${name}`), front: name[0] === 'F' })),
+    wheels: wheelNames.map(name => {
+      const steer = node(`Steer_${name}`);
+      return { steer, spin: node(`Wheel_${name}`), front: name[0] === 'F' };
+    }),
     beacons: [beacon('Lightbar_Red'), beacon('Lightbar_Blue')],
   };
 }

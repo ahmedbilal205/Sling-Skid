@@ -1,6 +1,6 @@
 # Sling Skid
 
-A one-touch arcade driving game set in a miniature countryside. Hold to hook an anchor and swing around a bend; release to launch straight ahead. The car does not steer itself. Aim a clean exit to earn a short slingshot burst. A wheel crossing the asphalt edge ends the run.
+A one-touch arcade driving game set in a miniature countryside. Hold to hook an anchor and swing around a bend; release to launch straight ahead. The car does not steer itself. Release into a clean exit to slingshot. Link three launches for Overdrive. A wheel crossing the asphalt edge ends the run.
 
 Built with Expo SDK 58, React Native, React Three Fiber, Three/WebGPU, and Zustand. Native rendering uses `react-native-webgpu`.
 
@@ -24,18 +24,25 @@ Use `npx expo install <package>` for Expo-managed native dependencies and `npx e
 ## Controls
 
 - **Touch/mouse:** hold in the play area to turn around the anchor; release to travel straight. Holding past the exit keeps turning.
+- **Regrip:** if you release too early, hold again while you’re still in the bend to pull back in. Finish the save with a clean slingshot to keep the boost going a little longer. Once you cross onto the straight, a new hold queues the next anchor.
 - **Keyboard:** hold Space to turn, release Space to launch; Escape pauses/resumes.
-- **Slingshot:** build tension, aim down the exit, then release in the final part of the bend. Cyan signals exit alignment. A clean exit earns a brief speed burst and bonus points.
+- **Slingshot:** hold through the striped entry and build tension. Release when the projected line lines up with the next bend. A verified launch gives a kick and fills one segment of the Overdrive meter.
+- **Quick switch:** carry the first launch’s speed into the next catch. Link two launches across the marked pair for a bigger burst and bonus points. On some roads both bends turn the same way, with a separate catch for each.
+- **Triple Link:** catch three anchors in quick succession. The first sequence reverses twice. Later sequences can put two catches on the same side. Launch through all three to earn Overdrive and 150 base bonus points on the final release.
+- **Gold Line:** on marked recovery bends, catch at the gold stripes and release through the gold lane for 100 points at your current multiplier and a longer burst. The centre line stays open.
+- **Overdrive:** land three launches in a row for a bigger surge. A missed launch clears the meter. The run saves your best bend and Overdrive counts.
 - **Exit guide:** the dashed release-direction preview is off by default. Enable **Exit guide** in the pause settings for optional aiming help.
-- **Practice:** choose **Learn to sling** for three checkpointed lessons: hold/release, accurate exits, and charged slingshots. Practice uses the same steering and road-edge collision rules at the starting pace, with the exit guide enabled. Practice never contributes to records or mastery.
-- **Pause:** sound, independent Effects/Music switches and levels, haptics, reduced motion, exit guide, and Auto/High/Low graphics. Sound settings and credits are also available from the start screen. Backgrounding pauses the run; resuming uses a countdown.
-- **Results:** retry immediately, replay the same road, or return to the menu. Score counting and reward messages never block Retry.
+- **Practice** has three checkpointed lessons for steering, accurate exits, and charged slingshots. Link three launches in the last lesson to rehearse Overdrive at the starting pace. Once all lessons are complete, **Practice Overdrive** opens that lesson directly. Practice uses the standard steering and road-edge collision rules, and only saves lesson completion.
+- **Pause:** sound, independent Effects/Music switches and levels, haptics, reduced motion, exit guide, and Auto/High/Low graphics. All settings and audio credits are available from the start screen. Backgrounding pauses the run; resuming uses a countdown.
+- **Results:** Retry starts a fresh road from the first crash frame. On web, Space also retries when a results control has no focus. Run details holds the full stats and the optional replay, which places a pennant at your furthest point. The results show which wheel crossed the edge.
 - **Progress & Garage:** inspect saved personal bests and three mastery chapters; equip earned Meadow/Sunset trim or a woven cable. Cosmetics do not change handling.
 - **Close call:** recover from a sustained near-edge skim to earn 20 flat points, once per bend. All four wheels must stay on the road.
 
-Records, mastery, practice checkpoints, cosmetics, and settings save locally on the device/browser. The game has no accounts, purchases, daily challenges, daily goals, streaks, or online services. iOS respects the silent switch; Android follows media volume. System reduced motion overrides decorative animations.
+Records, mastery, practice checkpoints, cosmetics, and settings save locally on the device/browser. The game has no accounts, purchases, daily challenges, daily goals, login streaks, or online services. iOS respects the silent switch; Android follows media volume. System reduced motion overrides decorative animations.
 
 Light bends, sweepers, and sharp bends are shuffled throughout every run, with both alternating and same-direction combinations. Pace builds over time while turn variety remains mixed. After every sixth bend, a longer approach provides a breather without reducing speed.
+
+The first six bends pass through Mill Farm. Fence rails, posts, bales and village signs are independent Blender parts. A missed exit leaves the crossing wheel's path on the road as the car skids and interacts with the verge. Open `/?road=42` on the web build to replay the reference farmstead.
 
 ## Checks
 

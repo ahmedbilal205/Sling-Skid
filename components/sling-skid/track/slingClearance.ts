@@ -1,8 +1,8 @@
 import type { ArcSegment, Vec2 } from '../store/types';
 import { clamp, normalizeAngle } from './roadMath';
 
-/** Distance to the filled fan swept by the sling, used only for scenery placement.
- * Include the attach/regrab zones so the cable does not pass through tall props. */
+/** Distance to the conservative cable fan from the arc centre.
+ * This contains the inset winch and covers the attach/regrab zones for scenery clearance. */
 export function distanceToSlingSweep(point: Vec2, arc: ArcSegment) {
   const dx = point.x - arc.center.x, dz = point.z - arc.center.z;
   const radius = Math.hypot(dx, dz);

@@ -9,13 +9,20 @@ import { sampleRoad, segmentLength, segmentPose } from './roadMath';
 import { useVisibleTrack } from './useVisibleTrack';
 import { createRoadBand, updateRoadBand } from './roadGeometry';
 
+import AnchorBearing from './AnchorBearing';
+import BendRecordLine from './BendRecordLine';
+import DrivingMarks from './DrivingMarks';
+import { roadGrain } from './surfaces';
+
 function Band({ points, width, offset = 0, y, color, textured = false }: {
   points: CarPose[]; width: number; offset?: number; y: number; color: string; textured?: boolean;
 }) {
   const geometry = useMemo(() => createRoadBand(), []);
+  const map = useMemo(() => textured ? roadGrain(color === PALETTE.shoulder) : null,[textured,color]);
+  useEffect(() => () => map?.dispose(), [map]);
   useLayoutEffect(() => updateRoadBand(geometry, points, offset, width, y, textured), [geometry, points, offset, width, y, textured]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  return <mesh geometry={geometry} receiveShadow><meshLambertMaterial color={color} vertexColors /></mesh>;
+  return <mesh geometry={geometry} receiveShadow><meshLambertMaterial color={color} map={map} vertexColors /></mesh>;
 }
 function Dashes({ segments }: { segments: TrackSegment[] }) {
   const ref = useRef<THREE.InstancedMesh>(null);
@@ -43,6 +50,7 @@ function Dashes({ segments }: { segments: TrackSegment[] }) {
 function ExitCue() {
   const segment = useGameStore(s => s.segments[s.activeArcIndex >= 0 ? s.activeArcIndex : s.nextArcIndex]);
   const ref = useRef<THREE.Mesh>(null);
+  const alignment = useRef<THREE.Group>(null);
   const geometry = useMemo(() => createRoadBand(12), []);
   useLayoutEffect(() => {
     if (segment?.type !== 'arc') { updateRoadBand(geometry, [], 0, 0, 0); return; }
@@ -55,12 +63,22 @@ function ExitCue() {
   useFrame(() => {
     if (!ref.current) return;
     const s = getGameRuntimeState();
+    if (alignment.current) {
+      const arc = s.segments[s.swing.anchorIndex];
+      alignment.current.visible = s.swing.releaseReady && arc?.type === 'arc' && s.phase === 'playing';
+      if (alignment.current.visible && arc.type === 'arc') {
+        const exit = segmentPose(arc,segmentLength(arc));
+        alignment.current.position.set(exit.x, ROAD_Y+.04, exit.z); alignment.current.rotation.y=-exit.heading;
+      }
+    }
     const mat = ref.current.material as THREE.MeshBasicMaterial;
     const charged = s.swing.chargedTime >= CHARGE_SECONDS;
-    mat.color.set(charged ? PALETTE.cyan : '#d0cfad');
+    mat.color.set(s.swing.releaseReady ? PALETTE.cyan : charged ? '#eab451' : '#d0cfad');
     mat.opacity = s.swing.releaseReady && charged ? 0.95 : 0.42;
   });
-  return <mesh ref={ref} geometry={geometry} visible={segment?.type === 'arc'}><meshBasicMaterial color={PALETTE.cyan} transparent opacity={0.45} depthWrite={false} /></mesh>;
+  return <><mesh ref={ref} geometry={geometry} visible={segment?.type === 'arc'}><meshBasicMaterial color={PALETTE.cyan} transparent opacity={0.45} depthWrite={false} /></mesh>
+    <group ref={alignment} visible={false}>{[-1,1].map(side => <mesh key={side} position={[-.34,0,side*.28]} rotation-y={side*.65}>
+      <boxGeometry args={[.92,.018,.17]} /><meshBasicMaterial color={PALETTE.cyan} /></mesh>)}</group></>;
 }
 export default function TrackMesh() {
   const visible = useVisibleTrack();
@@ -79,6 +97,6 @@ export default function TrackMesh() {
     <Band points={points} width={0.13} offset={ROAD_HALF_WIDTH - 0.07} y={ROAD_Y + 0.009} color={PALETTE.cream} />
     <Band points={points} width={0.13} offset={-ROAD_HALF_WIDTH + 0.07} y={ROAD_Y + 0.009} color={PALETTE.cream} />
     <Dashes segments={visible} />
-    <ExitCue />
+    <DrivingMarks /><BendRecordLine /><ExitCue /><AnchorBearing />
   </group>;
 }

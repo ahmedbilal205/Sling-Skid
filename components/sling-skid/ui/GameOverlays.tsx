@@ -1,4 +1,5 @@
 import { View, StyleSheet, Text } from 'react-native';
+import GameButton from './GameButton';
 import HUD from './HUD';
 import SwingFeedback from './SwingFeedback';
 import StartScreen from './StartScreen';
@@ -6,18 +7,12 @@ import GameOverScreen from './GameOverScreen';
 import PauseScreen from './PauseScreen';
 import PracticeResults from './PracticeResults';
 import { usePresentationStore } from '../scene/presentationStore';
-export function GameError({ message }: { message: string }) {
-  return <View style={styles.error}><Text style={styles.title}>The road couldn’t load</Text><Text style={styles.message}>{message}</Text></View>;
+export function GameError({ message, retry }: { message: string; retry?: () => void }) {
+  return <View style={styles.error}><Text style={styles.title}>The road couldn’t load</Text><Text style={styles.message}>{message}</Text>{retry && <GameButton label="Reload scenery" style={{ marginTop: 18 }} onPress={retry} />}</View>;
 }
 export default function GameOverlays() {
-  const slingError = usePresentationStore(s => s.slingStatus === 'error');
-  const carError = usePresentationStore(s => s.carStatus === 'error');
-  const buildingsError = usePresentationStore(s => s.buildingsStatus === 'error');
-  const treesError = usePresentationStore(s => s.treesStatus === 'error');
-  if (slingError) return <GameError message="The sling couldn’t load. Please reopen the game to try again." />;
-  if (carError) return <GameError message="The car couldn’t load. Please reopen the game to try again." />;
-  if (buildingsError) return <GameError message="The buildings couldn’t load. Please reopen the game to try again." />;
-  if (treesError) return <GameError message="The countryside couldn’t load. Please reopen the game to try again." />;
+  const failed = usePresentationStore(s => [s.slingStatus,s.carStatus,s.buildingsStatus,s.treesStatus,s.roadsideStatus].includes('error'));
+  if (failed) return <GameError message="A model could not be loaded." retry={usePresentationStore.getState().retryAssets} />;
   return <><HUD /><SwingFeedback /><StartScreen /><GameOverScreen /><PracticeResults /><PauseScreen /></>;
 }
 const styles = StyleSheet.create({

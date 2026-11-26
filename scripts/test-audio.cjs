@@ -54,7 +54,7 @@ function nearExit(progress = .86) {
   s.currentSegmentIndex = 1; s.activeArcIndex = 1; s.nextArcIndex = 1;
   const pose = segmentPose(arc, 36 * .8 * progress);
   Object.assign(s, { carX: pose.x, carZ: pose.z, pathS: 32 + 36 * .8 * progress,
-    heading: arc.endHeading - .035, roadHeading: pose.heading, inputHeld: true });
+    heading: arc.endHeading - .015, roadHeading: pose.heading, inputHeld: true });
   s.swing = { ...emptySwing(), anchorIndex: 1, turnId: 1, engaged: true, tension: .9, chargedTime: .34, turnTime: 1, centralTime: 1 };
   return game;
 }
@@ -68,6 +68,17 @@ test('charge and readiness are queued once per stable turn; feathering cannot re
     const events = game.state.events.filter(e => e.type === type);
     assert.equal(events.length,1); assert.equal(events[0].turnId,1);
   }
+});
+test('early alignment waits for cable charge before it queues the timing cue', () => {
+  const game = nearExit();
+  game.state.swing.chargedTime = .18;
+  game.step();
+  assert.equal(game.state.swing.releaseReady, true);
+  assert.equal(game.state.events.some(e => e.type === 'releaseReady'), false);
+  game.state.swing.chargedTime = .34;
+  game.step();
+  assert.deepEqual(game.state.events.filter(e => e.type === 'charged' || e.type === 'releaseReady')
+    .map(e => [e.type, e.time]), [['charged', game.state.elapsed], ['releaseReady', game.state.elapsed]]);
 });
 test('a collision step cannot emit timing cues', () => {
   const game=nearExit(); game.state.carZ+=20; game.step();
@@ -90,6 +101,74 @@ test('canceled releases are marked and reward policy never invents a burst', asy
   assert.deepEqual(output.played.map(p=>p.id),['release0']);
   assert.ok(output.played[0].gain<.4);
 });
+test('an aligned lift plays one immediate recorded snap before the verified launch', async () => {
+  const {game,audio,output,event} = await rig();
+  const s = game.state;
+  const release = { type: 'release', turnId: 1, tension: 1, charged: true, canceled: false };
+  assert.ok(audio.event(event(release), s));
+  output.calls.length = 0;
+  assert.ok(audio.event(event({ ...release, aligned: true }), s));
+  const [ordinary, snap] = output.played;
+  assert.equal(snap.id, 'release2');
+  assert.equal(snap.rate, 1);
+  assert.ok(snap.gain > ordinary.gain * 1.3);
+  const attack = output.calls.findIndex(call => call.type === 'play');
+  assert.ok(output.calls.slice(0, attack).some(call => call.type === 'bus' && call.id === 'tires' && call.gain < .8));
+  assert.deepEqual(output.played.map(voice => voice.id), ['release0', 'release2']);
+  assert.equal(s.burstRemaining, 0);
+
+  s.swing.engaged = true;
+  s.swing.turnId = 1;
+  assert.ok(audio.event(event({ ...release, aligned: true }), s));
+  assert.equal(output.played.at(-1).id, 'release1');
+  assert.equal(audio.event(event({ ...release, aligned: true, canceled: true }), s), false);
+  s.swing.engaged = false;
+  s.settings.effectsEnabled = false;
+  assert.equal(audio.event(event({ ...release, aligned: true }), s), false);
+  s.settings.effectsEnabled = true;
+  s.burstRemaining = .5;
+  assert.ok(audio.event(event({ type: 'burst' }), s));
+  assert.equal(output.played.at(-1).id, 'burst');
+});
+test('a deliberate recovery plays one stronger recorded catch', async () => {
+  const {game,audio,output,event}=await rig();
+  assert.ok(audio.event(event({ type: 'attach' }), game.state));
+  assert.ok(audio.event(event({ type: 'attach', recovery: true }), game.state));
+  const [first, recovery] = output.played;
+  assert.equal(output.played.length, 2);
+  assert.equal(recovery.id, 'attach2');
+  assert.equal(recovery.rate, .95);
+  assert.ok(recovery.gain > first.gain * 1.2);
+  assert.equal(recovery.bus, first.bus);
+});
+test('boosted catches play one graded recorded latch and respect mute and interruption', async () => {
+  const {game,audio,output,event}=await rig();
+  const s = game.state;
+  s.swing.engaged = true;
+  assert.ok(audio.event(event({ type: 'attach', turnId: 1 }), s));
+  s.swing.turnId = 3;
+  assert.ok(audio.event(event({ type: 'attach', turnId: 3, carryLoad: .36 }), s));
+  s.swing.turnId = 5;
+  assert.ok(audio.event(event({ type: 'attach', turnId: 5, carryLoad: 1 }), s));
+  const [usual, faster, fastest] = output.played;
+  assert.equal(output.played.length, 3);
+  assert.equal(faster.id, 'attach1');
+  assert.equal(fastest.id, faster.id);
+  assert.equal(fastest.bus, usual.bus);
+  assert.ok(fastest.gain > faster.gain && faster.gain > usual.gain * 1.25);
+  assert.ok(fastest.rate >= .95 && fastest.rate < faster.rate);
+  s.swing.turnId = 7;
+  s.settings.effectsEnabled = false;
+  assert.equal(audio.event(event({ type: 'attach', turnId: 7, carryLoad: 1 }), s), false);
+  s.settings.effectsEnabled = true;
+  s.swing.turnId = 9;
+  s.swing.engaged = false;
+  assert.ok(audio.event(event({ type: 'attach', turnId: 9, carryLoad: 1 }), s));
+  assert.ok(output.played.at(-1).gain < faster.gain);
+  game.pause();
+  assert.equal(audio.event(event({ type: 'attach', turnId: 11, carryLoad: 1 }), s), false);
+  assert.equal(output.played.length, 4);
+});
 test('slingshot grade is folded into one burst; ordinary Good and Weak turns stay quiet',async()=>{
   const {game,audio,output,event}=await rig();
   game.state.burstRemaining=.6;
@@ -99,6 +178,10 @@ test('slingshot grade is folded into one burst; ordinary Good and Weak turns sta
   audio.event(event({type:'turn',result:{...result,quality:'good',slingshot:false}}),game.state);
   audio.event(event({type:'turn',result:{...result,quality:'weak',slingshot:false}}),game.state);
   assert.deepEqual(output.played.map(p=>p.id),['burstPerfect','perfect']);
+  audio.event(event({type:'turn',result:{...result,slingshot:false,missedOverdrive:true}}),game.state);
+  assert.equal(output.played.at(-1).id,'perfect');
+  assert.equal(output.played.at(-1).rate,2 ** (-2/12));
+  assert.equal(output.played.at(-1).gain,output.played[1].gain);
 });
 test('crash suppresses earlier queued rewards and stops existing voices',async()=>{
   const {game,audio,output,event}=await rig();audio.cue('perfect');
@@ -129,12 +212,100 @@ test('six effects maximum, priority protection, expiry and idempotent teardown',
   assert.equal(audio.diagnostics().activeEffects,0);audio.dispose();audio.dispose();assert.equal(output.disposed,1);
 });
 test('readiness wins over charge in the same frame, and stale/duplicate events are discarded',async()=>{
-  const {game,audio,output,event}=await rig();game.state.swing.releaseReady=true;
+  const {game,audio,output,event}=await rig(nearExit());game.state.swing.releaseReady=true;
+  game.state.swing.chargedTime=.35;
   audio.event(event({type:'charged',turnId:1}),game.state);
   const ready=event({type:'releaseReady',turnId:1});audio.event(ready,game.state);audio.event(ready,game.state);
   audio.event(event({type:'releaseReady',turnId:1}),game.state);
   audio.event({...event({type:'attach'}),time:-1},game.state);
   assert.deepEqual(output.played.map(p=>p.id),['releaseReady']);
+});
+test('each queued catch has one soft click and the actual attachment retains its own cue', async () => {
+  const { game, audio, output, event } = await rig();
+  const pending = { type: 'queueCatch', turnId: 1 };
+  assert.equal(audio.event(event(pending), game.state), true);
+  assert.equal(audio.event(event(pending), game.state), false);
+  assert.equal(audio.event(event({ type: 'attach' }), game.state), true);
+  assert.deepEqual(output.played.map(voice => voice.id), ['click', 'attach0']);
+  assert.ok(output.played[0].gain < output.played[1].gain);
+  game.start(42);
+  assert.equal(audio.event(event(pending), game.state), true, 'retry resets the turn latch');
+});
+test('the recovered grip cue briefly ducks only the tyre bus and leaves alignment playing', async () => {
+  const { game, audio, output, event } = await rig(nearExit());
+  const s = game.state;
+  assert.equal(audio.event(event({ type: 'closeCall' }), s), true);
+  assert.equal(output.played.at(-1).id, 'tireGrip');
+  assert.ok(output.buses.get('tires') < .7);
+  assert.equal(output.buses.get('music'), 1);
+  assert.equal(output.buses.get('engine'), 1);
+  for (let i = 0; i < 18; i++) audio.update(s, 1 / 30);
+  assert.ok(output.buses.get('tires') > .93);
+  s.swing.releaseReady = true;
+  s.swing.chargedTime = .35;
+  assert.equal(audio.event(event({ type: 'releaseReady', turnId: 1 }), s), true);
+  const alignment = output.played.at(-1);
+  assert.equal(audio.event(event({ type: 'closeCall' }), s), true);
+  assert.equal(alignment.stopped, false);
+  s.settings.effectsEnabled = false;
+  assert.equal(audio.event(event({ type: 'closeCall' }), s), false);
+});
+test('quick release stops the alignment tick before the throw, even after a same-frame regrip', async () => {
+  for (const regripped of [false, true]) {
+    const {game,audio,output,event}=await rig(nearExit());
+    const s=game.state;
+    s.swing.releaseReady=true;
+    s.swing.chargedTime=.35;
+    assert.equal(audio.event(event({type:'releaseReady',turnId:1}),s),true);
+    const timing=output.played.at(-1);
+    audio.update(s,.05);
+    assert.equal(timing.stopped,false);
+    s.swing.engaged=regripped;
+    assert.equal(audio.event(event({type:'release',turnId:1,tension:1,canceled:false}),s),true);
+    assert.ok(timing.stopped);
+    assert.deepEqual(output.played.map(p=>p.id),['releaseReady','release0']);
+  }
+});
+test('a regrip can play one new alignment cue and a lost line stops it', async () => {
+  const {game,audio,output,event}=await rig(nearExit());
+  const s=game.state;
+  s.swing.releaseReady=true;
+  s.swing.chargedTime=.35;
+  const ready={type:'releaseReady',turnId:1};
+  assert.equal(audio.event(event(ready),s),true);
+  const first=output.played.at(-1);
+  s.swing.engaged=false;
+  audio.event(event({type:'release',turnId:1,tension:1,canceled:false}),s);
+  assert.equal(first.stopped,true);
+  s.swing.engaged=true;
+  s.swing.regripReadyCue=true;
+  assert.equal(audio.event(event(ready),s),false,'discard a first-pull cue queued before the regrip');
+  assert.equal(audio.event(event({...ready,regrip:true}),s),true);
+  const replay=output.played.at(-1);
+  assert.equal(audio.event(event({...ready,regrip:true}),s),false);
+  s.swing.releaseReady=false;
+  audio.update(s,.05);
+  assert.equal(s.swing.engaged,true);
+  assert.equal(replay.stopped,true);
+  assert.deepEqual(output.played.map(p=>p.id),['releaseReady','release0','releaseReady']);
+});
+test('catch-up audio only plays timing cues for a live held cable', async () => {
+  const {game,audio,output,event}=await rig(nearExit());
+  const s=game.state;
+  for (const cue of ['charged','releaseReady']) {
+    s.swing.engaged=false;
+    assert.equal(audio.event(event({type:cue,turnId:1}),s),false);
+    s.swing.engaged=true;
+    assert.equal(audio.event(event({type:cue,turnId:2}),s),false);
+  }
+  assert.equal(output.played.length,0);
+  assert.equal(audio.event(event({type:'charged',turnId:1}),s),true);
+  const charge=output.played.at(-1);
+  game.release(false);
+  audio.update(s);
+  assert.ok(charge.stopped);
+  assert.equal(audio.event(s.events.at(-1),s),false);
+  assert.deepEqual(output.played.map(p=>p.id),['charged']);
 });
 test('quiet straight, intense slip, tension and mute obey independent buses',async()=>{
   const {game,audio,output}=await rig();
@@ -188,11 +359,14 @@ test('native playback rejection is isolated to its clip',async t=>{
   assert.equal(b.play('attach0',.5,1,'sling'),undefined);assert.ok(b.play('release0',.5,1,'sling'));b.dispose();
 });
 
-test('earned burst sound stops immediately when a regrab ends the boost',async()=>{
-  const {game,audio,output,event}=await rig();game.state.burstRemaining=.6;
-  audio.event(event({type:'burst'}),game.state);assert.equal(output.played.at(-1).id,'burst');
-  game.state.burstRemaining=0;audio.update(game.state,1/30);assert.ok(output.played.at(-1).stopped);
-  assert.equal(audio.event(event({type:'burst'}),game.state),false);
+test('ordinary and linked launch sounds stop immediately when a regrab ends the boost',async()=>{
+  for (const linked of [false, true]) {
+    const {game,audio,output,event}=await rig();game.state.burstRemaining=.6;
+    audio.event(event({type:'burst',linked}),game.state);
+    assert.equal(output.played.at(-1).id,linked ? 'linkedLaunch' : 'burst');
+    game.state.burstRemaining=0;audio.update(game.state,1/30);assert.ok(output.played.at(-1).stopped);
+    assert.equal(audio.event(event({type:'burst',linked}),game.state),false);
+  }
 });
 test('native late seeks are discarded and only the newest request can start', async t=>{
   const oldNow=Date.now;let now=1000;Date.now=()=>now;t.after(()=>Date.now=oldNow);
@@ -344,6 +518,16 @@ test('strongest group reduction wins and readiness attenuation precedes its atta
   const firstPlay=output.calls.findIndex(c=>c.type==='play');assert.ok(firstPlay>0);
   assert.ok(output.calls.slice(0,firstPlay).some(c=>c.type==='bus'&&c.id==='tires'&&c.gain<1));
 });
+test('charge briefly clears tire scrub without dipping the rest of the mix',async()=>{
+  const {game,audio,output,event}=await rig();hardSkid(game.state);advanceAudio(audio,game.state,2);
+  const music=output.buses.get('music'), engine=output.buses.get('engine');
+  assert.equal(audio.event(event({type:'charged',turnId:1}),game.state),true);
+  assert.ok(output.buses.get('tires')<.49);
+  assert.ok(Math.abs(output.buses.get('music')-music)<1e-8);
+  assert.ok(Math.abs(output.buses.get('engine')-engine)<1e-8);
+  advanceAudio(audio,game.state,.7);
+  assert.ok(output.buses.get('tires')>.93);
+});
 test('crash carries the skid forward, cancels sling, and recovers music without a cut',async()=>{
   const {game,audio,output,event}=await rig();hardSkid(game.state);advanceAudio(audio,game.state,2);
   const musicBefore=output.buses.get('music'),tiresBefore=output.loops.get('tireScrub').gain;
@@ -370,6 +554,30 @@ test('tempo follows sustained pace, ignores bursts, and obeys smoothing and rate
   game.state.phase='paused';advanceAudio(audio,game.state,1);assert.equal(output.musicState.bpm,fast);assert.equal(output.musicState.running,false);
   game.state.phase='gameOver';advanceAudio(audio,game.state,1);assert.ok(output.musicState.bpm<fast);assert.ok(output.musicState.bpm>=fast-2.001);
   game.start(7);audio.update(game.state,1/60);assert.ok(output.musicState.bpm>119);assert.ok(output.musicState.running);
+});
+test('the engine surges with earned acceleration while the music stays at the driving tempo', async () => {
+  const { game, audio, output } = await rig();
+  const s = game.state;
+  const engineRate = () => output.loops.get('engineLow').rate;
+  const initial = engineRate(), bpm = output.musicState.bpm;
+  s.burstRemaining = 1;
+  audio.update(s, 1/60);
+  assert.equal(engineRate(), initial, 'armed burst before acceleration');
+  s.speed = s.paceSpeed * 1.26;
+  const rates = [];
+  for (let i = 0; i < 12; i++) { audio.update(s, 1/60); rates.push(engineRate()); }
+  assert.ok(rates[0] < rates.at(-1));
+  assert.ok(rates.at(-1) - initial > .095 && rates.at(-1) - initial < .14);
+  assert.equal(output.musicState.bpm, bpm);
+  s.speed = s.paceSpeed;
+  s.burstRemaining = 0;
+  audio.update(s, 1/60);
+  assert.ok(engineRate() > initial && engineRate() < rates.at(-1));
+  advanceAudio(audio, s, 1);
+  assert.ok(Math.abs(engineRate() - initial) < .001);
+  game.start(7);
+  audio.update(game.state, 1/60);
+  assert.equal(engineRate(), initial);
 });
 test('tire envelope and music progression agree at 30, 60 and 120 rendered FPS',async()=>{
   const measurements=[];
@@ -418,4 +626,103 @@ test('new recorded reward cues respect mute, voice limits, and retry cancellatio
   game.start(7); audio.update(game.state); assert.ok(output.played.every(v => v.stopped));
   game.state.settings.sound = false; audio.update(game.state);
   assert.equal(audio.cue('chapter'), false); assert.equal(audio.cue('personalBest'), false);
+});
+
+test('Overdrive layers its recorded launch accent and drops stale events on retry', async () => {
+  const {game,audio,output,event}=await rig();
+  game.state.burstRemaining=1;
+  const surge=event({type:'overdrive'});
+  assert.equal(audio.event(surge,game.state),true);
+  assert.deepEqual(output.played.map(voice=>voice.id),['burstPerfect','go']);
+  game.start(7);
+  audio.update(game.state);
+  assert.ok(output.played.every(voice=>voice.stopped));
+  assert.equal(audio.event(surge,game.state),false);
+});
+
+test('rebuilding Overdrive plays its own recorded accent in the regular voice budget', async () => {
+  const { game, audio, output, event } = await rig();
+  game.state.burstRemaining = 1;
+  assert.ok(audio.event(event({ type: 'overdrive', comeback: true }), game.state));
+  assert.deepEqual(output.played.map(voice => [voice.id, voice.rate]), [
+    ['burstPerfect', 2 ** (4 / 12)], ['perfect', 2 ** (3 / 12)],
+  ]);
+  game.pause();
+  audio.update(game.state);
+  assert.ok(output.played.every(voice => voice.stopped));
+  assert.equal(audio.event(event({ type: 'overdrive', comeback: true }), game.state), false);
+});
+
+test('Triple Link plays one distinct launch voice and follows pause, mute and burst cancellation', async () => {
+  const { game, audio, output, event } = await rig();
+  const play = () => audio.event(event({ type: 'overdrive', tripleLink: true }), game.state);
+  assert.equal(play(), false, 'an expired burst cannot play its reward');
+  game.state.burstRemaining = 1.8;
+  assert.ok(play());
+  assert.deepEqual(output.played.map(({ id, rate, bus }) => [id, rate, bus]), [['tripleLink', 2 ** (4 / 12), 'sling']]);
+  const onset = output.calls.findIndex(c => c.type === 'play' && c.id === 'tripleLink');
+  assert.ok(output.calls.slice(0, onset).some(c => c.type === 'bus' && c.id === 'tires' && c.gain < .5));
+
+  game.state.burstRemaining = 0; audio.update(game.state, 1 / 30);
+  assert.ok(output.played.at(-1).stopped);
+  game.state.burstRemaining = 1.8;
+  assert.ok(play());
+  game.pause(); audio.update(game.state);
+  assert.ok(output.played.at(-1).stopped);
+  assert.equal(play(), false);
+
+  game.start(7); game.setSettings({ effectsEnabled: false }); game.state.burstRemaining = 1.8;
+  assert.equal(play(), false);
+});
+
+test('the earned Gold Line uses a higher recorded accent during Overdrive', async () => {
+  const { game, audio, output, event } = await rig();
+  const award = { type: 'goldLine', turnId: 47, segmentId: 48, points: 800 };
+  assert.ok(audio.event(event({ ...award, overdrive: false }), game.state));
+  assert.ok(audio.event(event({ ...award, overdrive: true }), game.state));
+  assert.deepEqual(output.played.map(voice => [voice.id, voice.rate]), [['go', 1], ['go', 2 ** (2 / 12)]]);
+  assert.equal(output.played[0].gain, output.played[1].gain);
+  const near = { type: 'goldNearMiss', segmentId: 48, lateral: -.2 };
+  assert.ok(audio.event(event(near), game.state));
+  assert.equal(output.played.at(-1).id, 'tireGrip');
+  assert.ok(output.played.at(-1).gain < output.played[0].gain);
+  game.state.settings.effectsEnabled = false;
+  assert.equal(audio.event(event({ ...award, overdrive: true }), game.state), false);
+  assert.equal(audio.event(event(near), game.state), false);
+});
+
+test('launch pitches climb with the streak at max multiplier and the centred launch is louder', async () => {
+  const { game, audio, output, event } = await rig();
+  const s = game.state;
+  s.combo = 8;
+  s.burstRemaining = 1;
+  audio.event(event({ type: 'turn', result: { quality: 'perfect', slingshot: true } }), s);
+  assert.equal(audio.event(event({ type: 'burst', launchStep: 1, precision: 0 }), s), true);
+  assert.equal(audio.event(event({ type: 'burst', launchStep: 2, precision: 1 }), s), true);
+  assert.equal(audio.event(event({ type: 'overdrive' }), s), true);
+  const [first, second, overdrive, lift] = output.played;
+  assert.equal(first.rate, 1);
+  assert.equal(second.rate, 2 ** (2 / 12));
+  assert.equal(overdrive.rate, 2 ** (4 / 12));
+  assert.ok(first.gain < second.gain && second.gain < overdrive.gain);
+  assert.equal(lift.id, 'go');
+
+  for (let i = 0; i < 3; i++) audio.update(s, .25);
+  const beforeExtension = output.played.length;
+  assert.equal(audio.event(event({ type: 'overdrive', extended: true }), s), true);
+  assert.deepEqual(output.played.slice(beforeExtension).map(({ id }) => id), ['burstPerfect']);
+  assert.equal(output.played.at(-1).rate, overdrive.rate);
+  const beforeLink = output.played.length;
+  assert.equal(audio.event(event({ type: 'burst', linked: true, launchStep: 2 }), s), true);
+  assert.deepEqual(output.played.slice(beforeLink).map(({ id, rate }) => [id, rate]), [['linkedLaunch', second.rate]],
+    'the Linked Launch uses one recorded voice and keeps the second-step pitch');
+
+  const beforeRecovery = output.played.length;
+  assert.equal(audio.event(event({ type: 'burst', recovered: true, launchStep: 2, precision: .25 }), s), true);
+  assert.deepEqual(output.played.slice(beforeRecovery).map(({ id, rate, gain }) => [id, rate, gain]),
+    [['burstPerfect', second.rate, second.gain]]);
+
+  audio.event(event({ type: 'turn', result: { quality: 'good', slingshot: false } }), s);
+  assert.equal(audio.event(event({ type: 'burst', launchStep: 1, precision: 0 }), s), true);
+  assert.equal(output.played.at(-1).rate, first.rate);
 });

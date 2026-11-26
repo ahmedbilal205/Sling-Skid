@@ -16,20 +16,31 @@ const credits = [
   ['Car tire squeal skid loop', 'Tom Haigh (audible-edge); loop edit by qubodup · CC BY 3.0', 'https://opengameart.org/content/car-tire-squeal-skid-loop'],
   ['Breath · Funk Collection', 'Holizna · CC0', 'https://opengameart.org/content/funk-collection'],
 ];
-export default function AudioSettings() {
+export default function AudioSettings({ full = false }: { full?: boolean }) {
   const [open, setOpen] = useState(false), [showCredits, setShowCredits] = useState(false), [lab, setLab] = useState(false);
   const settings = useGameStore(s => s.settings), setSettings = useGameStore(s => s.setSettings);
+  const systemMotion = useGameStore(s => s.systemMotionRequired);
   function close() { setOpen(false); setLab(false); }
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel="Sound settings" onPress={() => { unlockGameAudio(); playUiSound(); setOpen(true); }} style={styles.launch}>
-      <Text style={styles.launchText}>Sound & music</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={full ? 'Settings' : 'Sound settings'} onPress={() => { unlockGameAudio(); playUiSound(); setOpen(true); }} style={styles.launch}>
+      <Text style={styles.launchText}>{full ? 'Settings' : 'Sound & music'}</Text>
     </Pressable>
     <Modal visible={open} transparent animationType={settings.reducedMotion ? 'none' : 'fade'} onRequestClose={() => { playUiSound(); close(); }}>
       <View style={styles.overlay} role="dialog" accessibilityViewIsModal>
         <View style={styles.panel}>
           <ScrollView contentContainerStyle={styles.content}>
-            <Text style={styles.eyebrow}>MAKE IT YOUR MIX</Text>
-            <Text style={styles.title}>Sound & music</Text>
+            <Text style={styles.title}>{full ? 'Settings' : 'Sound & music'}</Text>
+            {full && <>
+              {([['exitGuide','Exit guide'], ['haptics','Haptics'], ['reducedMotion','Reduced motion']] as const).map(([key,label]) =>
+                <Pressable key={key} accessibilityRole="switch" accessibilityLabel={label} aria-checked={settings[key]}
+                  disabled={key === 'reducedMotion' && systemMotion} style={styles.row}
+                  onPress={() => { setSettings({[key]: !settings[key]}); playUiSound(); }}>
+                  <Text style={styles.label}>{label}</Text><Text style={styles.value}>{key === 'reducedMotion' && systemMotion ? 'DEVICE' : settings[key] ? 'ON' : 'OFF'}</Text>
+                </Pressable>)}
+              <Pressable accessibilityRole="button" style={styles.row} onPress={() => { setSettings({ quality: settings.quality === 'auto' ? 'high' : settings.quality === 'high' ? 'low' : 'auto' }); playUiSound(); }}>
+                <Text style={styles.label}>Graphics quality</Text><Text style={styles.value}>{settings.quality.toUpperCase()}</Text>
+              </Pressable>
+            </>}
             <Pressable accessibilityRole="switch" accessibilityLabel="All sound" accessibilityState={{ checked: settings.sound }} aria-checked={settings.sound}
               onPress={() => { unlockGameAudio(); setSettings({ sound: !settings.sound }); playUiSound(); }} style={styles.row}>
               <Text style={styles.label}>All sound</Text><Text style={styles.value}>{settings.sound ? 'ON' : 'OFF'}</Text>

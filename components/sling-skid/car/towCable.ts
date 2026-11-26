@@ -4,6 +4,7 @@ export const CABLE_POINTS = 80;
 const LANES = [-1, -0.47, 0.47, 1];
 const edge = new THREE.Color('#30413c'), gold = new THREE.Color('#d99448'), braid = new THREE.Color('#f4dba5'), glint = new THREE.Color('#fff5d2');
 const woven = new THREE.Color('#8a9c9b'), charged = new THREE.Color('#eab451'), ready = new THREE.Color('#6dd8d0');
+const launch = new THREE.Color('#a4f4eb'), overdrive = new THREE.Color('#ffd273');
 export function createTowCable() {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CABLE_POINTS * 12), 3).setUsage(THREE.DynamicDrawUsage));
@@ -13,14 +14,16 @@ export function createTowCable() {
     const n = i * 4 + lane; indices.push(n, n + 4, n + 1, n + 1, n + 4, n + 5);
   }
   geometry.setIndex(indices);
-  return { geometry, centers: new Float32Array(CABLE_POINTS * 3), tip: new THREE.Vector3(), tangent: new THREE.Vector3(), color: new THREE.Color() };
+  return { geometry, centers: new Float32Array(CABLE_POINTS * 3), pulse: new Float32Array(CABLE_POINTS),
+    tip: new THREE.Vector3(), tangent: new THREE.Vector3(), color: new THREE.Color() };
 }
 export type TowCable = ReturnType<typeof createTowCable>;
 export type CablePose = {
   start: THREE.Vector3; end: THREE.Vector3; camera: THREE.Vector3; cameraUp: THREE.Vector3;
   /** World half-width per camera-distance unit, for a ~3px minimum footprint. */
   viewScale: number; extension: number; tension: number; time: number;
-  release: number; attachAge: number; reducedMotion: boolean;
+  release: number; releaseEnergy?: number; payoff?: 'launch' | 'overdrive';
+  attachAge: number; reducedMotion: boolean;
   style?: 'original' | 'braided'; signal?: 'neutral' | 'charged' | 'ready';
 };
 
@@ -32,12 +35,22 @@ export function updateTowCable(cable: TowCable, pose: CablePose) {
   const dx = (end.x - start.x) * extension, dy = (end.y - start.y) * extension, dz = (end.z - start.z) * extension;
   const length = Math.hypot(dx, dy, dz), flatLength = Math.hypot(dx, dz) || 1;
   const sx = -dz / flatLength, sz = dx / flatLength;
+  const snap = pose.reducedMotion ? 0 : pose.release;
+  const snapEnergy = pose.releaseEnergy ?? 0;
+  const snapEnvelope = snap > 0 ? Math.sin(snap * Math.PI) : 0;
+  const waveCenter = 1 - snap * 1.15;
+  const waveAmplitude = (.12 + snapEnergy * 1.55) * Math.min(1, length / 7);
+  const payoff = pose.payoff === 'overdrive' ? overdrive : pose.payoff === 'launch' ? launch : null;
   for (let i = 0; i < CABLE_POINTS; i++) {
     const t = i / (CABLE_POINTS - 1), envelope = Math.sin(t * Math.PI);
+    const distanceFromWave = t - waveCenter;
+    const pulse = snapEnvelope > 0 ? snapEnvelope * Math.exp(-((distanceFromWave * 6.5) ** 2)) : 0;
+    cable.pulse[i] = pulse;
     const wobble = pose.reducedMotion ? 0 : envelope * (Math.sin(t * 24 - pose.time * 24) * tension * 0.012
-      + Math.sin(t * 9 - pose.release * 12) * Math.sin(pose.release * Math.PI) * 0.48);
+      + Math.sin(distanceFromWave * 19) * pulse * waveAmplitude);
     centers[i * 3] = start.x + dx * t + sx * wobble;
-    centers[i * 3 + 1] = Math.max(0.23, start.y + dy * t - envelope * (0.56 * (1 - tension) + Math.sin(pose.release * Math.PI) * 0.16) * extension);
+    centers[i * 3 + 1] = Math.max(0.23, start.y + dy * t
+      - envelope * .56 * (1 - tension) * extension + envelope * pulse * waveAmplitude * .22);
     centers[i * 3 + 2] = start.z + dz * t + sz * wobble;
   }
   const positions = cable.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -67,6 +80,7 @@ export function updateTowCable(cable: TowCable, pose: CablePose) {
         cable.color.copy(pose.style === 'braided' ? woven : gold).lerp(braid, lane === 1 ? weave : 1 - weave).lerp(glint, highlight);
         if (pose.signal === 'ready') cable.color.lerp(ready, .8);
         else if (pose.signal === 'charged') cable.color.lerp(charged, .7);
+        if (payoff) cable.color.lerp(payoff, pose.reducedMotion ? .65 : .48 + cable.pulse[i] * .52);
       }
       colors.setXYZ(vertex, cable.color.r, cable.color.g, cable.color.b);
     }

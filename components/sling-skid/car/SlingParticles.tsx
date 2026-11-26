@@ -11,9 +11,15 @@ import { PALETTE, ROAD_Y } from '../store/constants';
 import { useGameEvents } from '../scene/useGameEvents';
 import { useLowQuality } from '../scene/quality';
 import { ANCHOR_SOCKET, getStationSocket } from '../track/anchorRig';
+import { stationPosition } from '../track/stationPlacement';
 import { carTether } from './carRig';
+import { REAR_WHEELS } from './rearSkid';
+import { getWreck } from '../crash/wreckScene';
+import { clamp } from '../track/roadMath';
+import { WHEELS, wheelClearances, wheelPoint } from '../track/wheelContacts';
 
 const COUNT = 160;
+const GRIT_CLEARANCE = .45;
 export default function SlingParticles() {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const low = useLowQuality();
@@ -22,27 +28,29 @@ export default function SlingParticles() {
   const cursor = useRef(0);
   const run = useRef(-1);
   const distance = useRef(0);
+  const skidCursor = useRef(0);
   const random = useRef(seededRandom(817));
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const socketPosition = useMemo(() => new THREE.Vector3(), []);
+  const wheelRoom = useMemo(() => [0, 0, 0, 0], []);
   useLayoutEffect(() => {
     if (mesh.current) { mesh.current.setColorAt(0, pool[0].color); mesh.current.count = 0; }
   }, [pool]);
   function reset() {
     const s = getGameRuntimeState();
     if (run.current === s.runId) return;
-    run.current = s.runId; distance.current = 0; cursor.current = 0;
+    run.current = s.runId; distance.current = 0; cursor.current = 0; skidCursor.current = 0;
     random.current = seededRandom(s.seed ^ 0xabc827);
     for (const p of pool) p.life = 0;
   }
-  function emit(x: number, z: number, count: number, color: string, smoke = false, y = ROAD_Y + 0.22) {
+  function emit(x: number, z: number, count: number, color: string, smoke = false, y = ROAD_Y + 0.22, throwX = 0, throwZ = 0) {
     const s = getGameRuntimeState();
     for (let i = 0; i < count; i++) {
       const p = pool[cursor.current++ % (low ? COUNT / 2 : COUNT)];
       const r = random.current;
       p.x = x + (r() - 0.5) * 0.5; p.y = y; p.z = z + (r() - 0.5) * 0.5;
-      p.vx = (r() - 0.5) * (smoke ? 1.4 : 6) - Math.cos(s.heading) * (smoke ? 0.6 : 1.2);
-      p.vz = (r() - 0.5) * (smoke ? 1.4 : 6) - Math.sin(s.heading) * (smoke ? 0.6 : 1.2);
+      p.vx = (r() - 0.5) * (smoke ? 1.4 : 6) - Math.cos(s.heading) * (smoke ? 0.6 : 1.2) + throwX;
+      p.vz = (r() - 0.5) * (smoke ? 1.4 : 6) - Math.sin(s.heading) * (smoke ? 0.6 : 1.2) + throwZ;
       p.vy = smoke ? 0.4 + r() : 1.5 + r() * 3;
       p.maxLife = smoke ? 0.6 + r() * 0.45 : 0.4 + r() * 0.35;
       p.life = p.maxLife; p.size = smoke ? 0.15 + r() * 0.14 : 0.045 + r() * 0.08;
@@ -58,23 +66,45 @@ export default function SlingParticles() {
     if (event.type === 'attach' || event.type === 'release') {
       socketPosition.set(event.x, ROAD_Y + 0.976, event.z);
       carTether.socket?.getWorldPosition(socketPosition);
-      emit(socketPosition.x, socketPosition.z, Math.ceil((event.type === 'attach' ? 8 : 4) * n),
+      emit(socketPosition.x, socketPosition.z, Math.ceil((event.type === 'attach' ? event.recovery ? 12 : 8 : 4) * n),
         event.type === 'attach' ? PALETTE.orange : PALETTE.cream, false, socketPosition.y);
     }
     if (event.type === 'attach') {
-      const arc = s.segments[s.activeArcIndex];
+      const arc = s.segments.find(segment => segment.id === event.turnId);
       if (arc?.type === 'arc') {
-        socketPosition.set(arc.center.x, ANCHOR_SOCKET[1], arc.center.z);
+        const position = stationPosition(arc);
+        socketPosition.set(position.x, ANCHOR_SOCKET[1], position.z);
         getStationSocket(arc.id)?.getWorldPosition(socketPosition);
         emit(socketPosition.x, socketPosition.z, Math.ceil(5 * n), PALETTE.cream, false, socketPosition.y);
       }
     }
-    if (event.type === 'burst') emit(event.x, event.z, Math.ceil(16 * n), PALETTE.cyan);
-    if (event.type === 'closeCall') emit(event.x, event.z, Math.ceil(5 * n), PALETTE.cream);
+    if (event.type === 'overdrive' && !s.settings.reducedMotion) {
+      emit(event.x, event.z, Math.ceil(24 * n), '#ffca79');
+      emit(event.x, event.z, Math.ceil(12 * n), PALETTE.cyan);
+    }
+    if (event.type === 'burst') emit(event.x, event.z, Math.ceil((event.linked ? 24 : 16 + 6 * (event.precision ?? 0)) * n),
+      event.linked ? '#9effdc' : PALETTE.cyan);
+    if (event.type === 'goldLine') emit(event.x, event.z, Math.ceil(14 * n), '#ffcf76');
+    if (s.phase === 'playing' && !s.settings.reducedMotion && event.type === 'closeCall') {
+      emit(event.point.x, event.point.z, Math.ceil(4 * n), PALETTE.cyan, false, ROAD_Y + .05);
+    }
+    if (s.phase === 'playing' && !s.settings.reducedMotion &&
+        (event.type === 'carry' || event.type === 'burst') && event.recovered) {
+      const cos = Math.cos(s.heading), sin = Math.sin(s.heading);
+      for (const wheel of REAR_WHEELS) {
+        const point = wheelPoint(event.x, event.z, cos, sin, wheel);
+        emit(point.x, point.z, Math.ceil(2 * n), PALETTE.cyan, false, ROAD_Y + .05);
+      }
+    }
     if (event.type === 'start') emit(event.x - 1, event.z, Math.ceil(8 * n), '#cfc59a', true);
-    if (event.type === 'crash') {
-      emit(event.x, event.z, Math.ceil(24 * n), '#cfc59a', true);
-      emit(event.x, event.z, Math.ceil(12 * n), '#50615a');
+    if (event.type === 'crash' && !s.settings.reducedMotion) {
+      const contact = s.crashContact, point = contact?.point ?? event;
+      const load = clamp(Math.abs(contact?.lateralSpeed ?? 0) / 11, 0, 1);
+      const push = (contact?.side ?? 0) * (1.4 + load * 2.4);
+      const dx = (contact?.velocity.x ?? 0) * .13 - Math.sin(s.heading) * push;
+      const dz = (contact?.velocity.z ?? 0) * .13 + Math.cos(s.heading) * push;
+      emit(point.x, point.z, Math.ceil((8 + load * 12) * n), '#cfc59a', true, ROAD_Y + .04, dx * .55, dz * .55);
+      emit(point.x, point.z, Math.ceil((3 + load * 8) * n), '#aa946b', false, ROAD_Y + .04, dx, dz);
     }
   });
   useFrame((_, delta) => {
@@ -83,13 +113,36 @@ export default function SlingParticles() {
     const s = getGameRuntimeState();
     if (s.phase === 'paused') return;
     const dt = Math.min(delta, 0.05);
-    if (s.phase === 'playing' && (s.swing.slip > 0.3 || s.edgeWarning > 0.1)) {
+    const nearVerge = s.edgeWarning > .6;
+    if (s.phase === 'playing' && !s.settings.reducedMotion && (s.swing.slip > .3 || nearVerge)) {
       if (s.distance - distance.current > (low ? 1.2 : 0.55)) {
-        for (const side of [-0.7, 0.7]) emit(s.carX - Math.cos(s.heading) - Math.sin(s.heading) * side,
-          s.carZ - Math.sin(s.heading) + Math.cos(s.heading) * side, 1, s.edgeWarning > 0.1 ? '#c8b789' : '#bcc1ab', true);
+        const cos = Math.cos(s.heading), sin = Math.sin(s.heading);
+        const skimming = nearVerge &&
+          wheelClearances(s.carX, s.carZ, s.heading, s.segments, s.currentSegmentIndex, wheelRoom) < GRIT_CLEARANCE;
+        if (skimming) {
+          for (let i = 0; i < wheelRoom.length; i++) {
+            if (wheelRoom[i] < 0 || wheelRoom[i] >= GRIT_CLEARANCE) continue;
+            const point = wheelPoint(s.carX, s.carZ, cos, sin, WHEELS[i]);
+            emit(point.x, point.z, 1, '#beb79c', true, ROAD_Y + .04);
+          }
+        } else if (s.swing.slip > .3) {
+          for (const wheel of REAR_WHEELS) {
+            const point = wheelPoint(s.carX, s.carZ, cos, sin, wheel);
+            emit(point.x, point.z, 1, '#bcc1ab', true);
+          }
+        }
         distance.current = s.distance;
       }
     } else distance.current = s.distance;
+    const skids = getWreck(s.runId)?.skids;
+    if (skids && !s.settings.reducedMotion) {
+      for (let i = skidCursor.current; i < skids.length; i++) {
+        if (i % (low ? 9 : 5) !== 0) continue;
+        const mark = skids[i];
+        emit(mark.x, mark.z, 1, '#bda879', true, ROAD_Y + .035, Math.cos(mark.angle) * .7, Math.sin(mark.angle) * .7);
+      }
+      skidCursor.current = skids.length;
+    }
     let count = 0;
     for (const p of pool) {
       if (p.life <= 0) continue;

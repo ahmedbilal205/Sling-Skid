@@ -13,7 +13,8 @@ export default function SlingSkidGame() {
   const input = useGameInput();
   const low = useLowQuality();
   const [error, setError] = useState<Error | null>(null);
-  const scene = useMemo(() => <GameScene />, []);
+  const attempt = usePresentationStore(s => s.assetAttempt);
+  const scene = useMemo(() => <GameScene key={attempt} />, [attempt]);
   const onError = useCallback((error: Error) => { setError(error); usePresentationStore.getState().setReady(false); }, []);
   useEffect(() => () => usePresentationStore.getState().setReady(false), []);
   return <View style={styles.screen}>

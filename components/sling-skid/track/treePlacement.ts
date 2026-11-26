@@ -3,6 +3,7 @@ import { segmentRandom } from '../store/random';
 import { ROAD_HALF_WIDTH } from '../store/constants';
 import { distanceToSegment, segmentLength, segmentPose } from './roadMath';
 import { distanceToSlingSweep } from './slingClearance';
+import { stationPosition } from './stationPlacement';
 
 // Conservative bounds include a little room for the animated canopy.
 export const TREE_VARIANTS = [
@@ -50,8 +51,12 @@ export function createTreePlacements(segments: TrackSegment[], seed: number, hou
         // Taller trees stand farther back to protect the road/camera sightline.
         const clearance = ROAD_HALF_WIDTH + 1.6 + radius + bounds.height * tree.height * 0.45;
         if (segments.some(road => distanceToSegment(tree, road) < clearance)) continue;
-        if (segments.some(road => road.type === 'arc' && Math.hypot(tree.x - road.center.x, tree.z - road.center.z) < 5 + radius)) continue;
-        if (segments.some(road => road.type === 'arc' && distanceToSlingSweep(tree, road) < radius + 1)) continue;
+        if (segments.some(road => {
+          if (road.type !== 'arc') return false;
+          const station = stationPosition(road);
+          return Math.hypot(tree.x - station.x, tree.z - station.z) < 5 + radius ||
+            distanceToSlingSweep(tree, road) < radius + 1;
+        })) continue;
         if (houses.some(house => Math.hypot(tree.x - house.x, tree.z - house.z) < (house.radius ?? 3) + 1 + radius)) continue;
         // Avoid intersecting crowns in a grove without introducing a new random draw.
         if (segmentTrees.some(other => Math.hypot(tree.x - other.x, tree.z - other.z) <
